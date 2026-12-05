@@ -287,6 +287,15 @@
     .home-open-positions { margin-top:24px; padding-top:16px; border-top:1px solid var(--line); }
     .home-open-positions .toolbar { margin-bottom:8px; }
     .home-next-steps { margin-top:20px; }
+    .diary-tabs { display:flex; flex:1; min-width:0; justify-content:space-between; gap:4px; margin:4px 0 16px; overflow-x:auto; border-bottom:1px solid var(--line); }
+    .diary-tabs [role="tab"] { flex:1 1 0; min-height:40px; padding:8px 2px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--text-2); font:inherit; font-size:14px; text-align:center; cursor:pointer; }
+    .diary-tabs [role="tab"][aria-selected="true"] { border-bottom-color:var(--accent); color:var(--text); }
+    .diary-tabs [role="tab"]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .diary-demo-banner { position:sticky; top:0; z-index:10; margin:0 0 12px; padding:10px 12px; border:1px solid var(--warn); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); font-size:13px; }
+    .diary-demo-banner[hidden], [data-diary-panel][hidden] { display:none !important; }
+    .capital-movement, .position-entry { margin:16px 0; border:1px solid var(--line); border-radius:var(--radius-m); }
+    .capital-movement summary, .position-entry summary { min-height:40px; padding:10px 12px; color:var(--text); cursor:pointer; }
+    .capital-movement[open] > div, .position-entry[open] > div { padding:0 12px 12px; }
     .home-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
     .home-action { width:100%; min-height:80px; padding:14px; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); text-align:left; font:inherit; cursor:pointer; }
     .home-action strong { display:block; margin-bottom:5px; color:var(--accent); }
@@ -614,6 +623,8 @@
         .dashboard-grid > *, .toolbar > *, .home-hero > *, .form-row > * { min-width: 0; }
         .kpi-grid, .kpi-grid-6, .glossary-grid { min-width: 0; }
         .toolbar { align-items: stretch; }
+        .diary-actions { flex-direction: column; align-items: stretch; }
+        .diary-actions .diary-tabs { width: 100%; }
         .toolbar > .segmented { align-self: flex-start; max-width: 100%; overflow-x: auto; }
         .segmented button { min-height: 44px; padding: 8px 12px; }
         input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px; font-size: 16px; }
@@ -950,16 +961,27 @@
     <div id="view-portafoglio" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; padding:0; margin:0 0 6px 0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-briefcase-business"></use></svg> Portafoglio</h2>
-                <p class="placeholder-text" style="margin:0;">Modalità Reale: registro manuale, non sincronizzato con un broker. Modalità Demo: saldo virtuale per testare strategie senza rischio.</p>
+                <h1>Diario</h1>
+                <p class="placeholder-text" style="margin:4px 0 0;">Posizioni, storico e risultati del tuo account.</p>
             </div>
-            <div class="segmented" id="segmentedModalita">
-                <button class="active" onclick="impostaModalita('reale', this)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-circle-check"></use></svg> Reale</button>
-                <button onclick="impostaModalita('demo', this)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-flask-conical"></use></svg> Demo</button>
+            <div class="segmented segmented-modalita" id="segmentedModalita" aria-label="Modalità del Diario">
+                <button class="active" type="button" data-mode="reale" aria-pressed="true" onclick="impostaModalita('reale', this)">Reale</button>
+                <button type="button" data-mode="demo" aria-pressed="false" onclick="impostaModalita('demo', this)">Demo</button>
             </div>
         </div>
+        <div class="toolbar diary-actions">
+            <nav class="diary-tabs" role="tablist" aria-label="Sezioni del Diario">
+                <button id="diaryTabPositions" type="button" role="tab" data-diary-tab="positions" aria-selected="true" aria-controls="diaryPanelPositions" onclick="selezionaSchedaDiario('positions')">Posizioni</button>
+                <button id="diaryTabHistory" type="button" role="tab" data-diary-tab="history" aria-selected="false" aria-controls="diaryPanelHistory" onclick="selezionaSchedaDiario('history')">Storico</button>
+                <button id="diaryTabJournal" type="button" role="tab" data-diary-tab="journal" aria-selected="false" aria-controls="view-diario" onclick="selezionaSchedaDiario('journal')">Journal</button>
+                <button id="diaryTabStatistics" type="button" role="tab" data-diary-tab="statistics" aria-selected="false" aria-controls="diaryPanelStatistics" onclick="selezionaSchedaDiario('statistics')">Statistiche</button>
+            </nav>
+            <button class="btn-main" type="button" onclick="apriFormNuovaPosizione()">Nuovo trade</button>
+        </div>
+        <p class="diary-demo-banner" id="diaryDemoBanner" hidden>Modalità demo: saldo virtuale, nessun ordine reale.</p>
         <p class="source-disclosure" data-source-disclosure="portfolio-prices"></p>
 
+        <section class="diary-panel" id="diaryPanelStatistics" data-diary-panel="statistics" role="tabpanel" aria-labelledby="diaryTabStatistics" hidden>
         <section class="panel portfolio-metrics-panel" aria-labelledby="portfolioMetricsTitle">
             <h2 id="portfolioMetricsTitle">Performance snapshot</h2>
             <div class="portfolio-metrics-grid">
@@ -979,10 +1001,14 @@
             <h2>Curva Equity</h2>
             <div style="height:260px;"><canvas id="equityCanvas" role="img" aria-label="Grafico della curva di equity"></canvas></div>
         </div>
+        </section>
 
+        <section class="diary-panel" id="diaryPanelPositions" data-diary-panel="positions" role="tabpanel" aria-labelledby="diaryTabPositions">
         <div class="dashboard-grid" style="margin-top:20px;">
-            <div class="panel">
-                <h2>Nuovo Movimento</h2>
+            <details class="capital-movement">
+                <summary>Movimento di capitale</summary>
+                <div>
+                <h2>Deposito o prelievo</h2>
                 <div class="form-group">
                     <label for="movTipo">Tipo</label>
                     <select id="movTipo"><option value="deposito">Deposito</option><option value="prelievo">Prelievo</option></select>
@@ -996,10 +1022,13 @@
                     <input type="text" id="movNota" placeholder="es. Bonifico da banca">
                 </div>
                 <button class="btn-main" onclick="registraMovimento()">Registra Movimento</button>
-            </div>
+                </div>
+            </details>
 
-            <div class="panel">
-                <h2>Apri Posizione</h2>
+            <details class="position-entry" id="positionEntryDetails">
+                <summary>Nuova posizione</summary>
+                <div>
+                <h2>Dettagli della posizione</h2>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="posTicker">Ticker</label>
@@ -1031,19 +1060,21 @@
                     <label for="posNota">Nota (opzionale)</label>
                     <input type="text" id="posNota" placeholder="Setup, motivazione dell'ingresso...">
                 </div>
-                <button class="btn-main" onclick="registraApertura()">Apri Posizione</button>
-            </div>
+                <button class="btn-main" onclick="registraApertura()">Salva posizione</button>
+                </div>
+            </details>
         </div>
 
-        <div class="panel" style="margin-top:20px;">
-            <h2>Posizioni Aperte</h2>
+        <section class="home-open-positions" aria-labelledby="portfolioOpenPositionsTitle">
+            <h2 id="portfolioOpenPositionsTitle">Posizioni aperte</h2>
             <div id="posizioniAperteWrap"><div class="skeleton" style="height:100px;"></div></div>
-        </div>
+        </section>
+        </section>
 
-        <div class="panel" style="margin-top:20px;">
+        <section class="diary-panel" id="diaryPanelHistory" data-diary-panel="history" role="tabpanel" aria-labelledby="diaryTabHistory" hidden>
             <h2>Storico</h2>
             <div id="storicoWrap"><div class="skeleton" style="height:140px;"></div></div>
-        </div>
+        </section>
     </div>
 
     <!-- MARKET ANALYSIS WORKSPACE -->
@@ -1541,16 +1572,19 @@
     <div id="view-diario" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-brain"></use></svg> Trader Memory &amp; Trading Journal</h2>
-                <p class="placeholder-text" style="margin:4px 0 0 0;">Registra trade eseguiti e contesto emotivo. Le metriche derivano solo dai dati salvati nel tuo account.</p>
+                <h1>Journal</h1>
+                <p class="placeholder-text" style="margin:4px 0 0 0;">Registra trade e contesto; le metriche usano i dati salvati nel tuo account.</p>
             </div>
-            <button class="btn-refresh" onclick="caricaDiario()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna dati</button>
+            <div class="toolbar">
+                <button class="btn-sec" type="button" onclick="apriWorkspace('backtest','papertrading')">Paper Trading separato</button>
+                <button class="btn-refresh" type="button" onclick="caricaDiario()">Aggiorna dati</button>
+            </div>
         </div>
-        <nav class="workflow-strip" aria-label="Flusso Performance">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">1 · Trade / Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('journalTradeForm').scrollIntoView({behavior:'smooth',block:'start'})">2 · Journal</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('traderMemoryPanel').scrollIntoView({behavior:'smooth',block:'start'})">3 · Trader Memory</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('dailyDebriefPanel').scrollIntoView({behavior:'smooth',block:'start'})">4 · Daily Debrief</button>
+        <nav class="diary-tabs" role="tablist" aria-label="Sezioni del Diario">
+            <button type="button" role="tab" data-diary-tab="positions" aria-selected="false" aria-controls="diaryPanelPositions" onclick="selezionaSchedaDiario('positions')">Posizioni</button>
+            <button type="button" role="tab" data-diary-tab="history" aria-selected="false" aria-controls="diaryPanelHistory" onclick="selezionaSchedaDiario('history')">Storico</button>
+            <button type="button" role="tab" data-diary-tab="journal" aria-selected="true" aria-controls="view-diario" onclick="selezionaSchedaDiario('journal')">Journal</button>
+            <button type="button" role="tab" data-diary-tab="statistics" aria-selected="false" aria-controls="diaryPanelStatistics" onclick="selezionaSchedaDiario('statistics')">Statistiche</button>
         </nav>
 
         <section class="panel" style="margin-bottom:20px;">
@@ -1790,6 +1824,7 @@
 
     <!-- PAPER TRADING SIMULATOR -->
     <div id="view-papertrading" class="view-content">
+        <p class="diary-demo-banner">Modalità demo: saldo virtuale, nessun ordine reale.</p>
         <div class="toolbar">
             <div>
                 <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-circle-play"></use></svg> Paper Trading Simulator</h2>
@@ -1964,6 +1999,6 @@
 <div id="toastContainer" role="status" aria-live="polite"></div>
 <button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=ui-v2-phase3-oggi-2"></script>
+<script defer src="./auth.js?v=ui-v2-phase3-diario-3"></script>
 </body>
 </html>

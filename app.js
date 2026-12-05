@@ -678,6 +678,9 @@ function switchView(viewId, element) {
         });
     }
     view.classList.add('active');
+    if (viewId === 'diario') schedaDiarioCorrente = 'journal';
+    if (viewId === 'portafoglio') schedaDiarioCorrente = 'positions';
+    if (viewId === 'portafoglio' || viewId === 'diario') aggiornaSchedeDiario();
     if (viewId === 'diario') { inizializzaModuloDiario(); caricaDiario(); }
     if (viewId === 'regime') calcolaMarketRegime();
     if (viewId === 'builder') inizializzaBuilderView();
@@ -3580,7 +3583,74 @@ async function inviaInChat() {
 
 /* ============ PORTAFOGLIO: STATO E AZIONI ============ */
 let modalitaCorrente = 'reale';
+let schedaDiarioCorrente = 'positions';
 let equityChart = null;
+
+function aggiornaSchedeDiario() {
+    document.querySelectorAll('[data-diary-tab]').forEach(tab => {
+        const selected = tab.dataset.diaryTab === schedaDiarioCorrente;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+    });
+    document.querySelectorAll('[data-diary-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.diaryPanel !== schedaDiarioCorrente;
+    });
+    const demoBanner = document.getElementById('diaryDemoBanner');
+    if (demoBanner) demoBanner.hidden = modalitaCorrente !== 'demo';
+}
+
+function selezionaSchedaDiario(scheda) {
+    if (!['positions', 'history', 'journal', 'statistics'].includes(scheda)) return;
+    setWorkspace('performance', scheda === 'journal' ? 'diario' : 'portafoglio');
+    schedaDiarioCorrente = scheda;
+    aggiornaSchedeDiario();
+}
+
+function apriFormNuovaPosizione() {
+    selezionaSchedaDiario('positions');
+    const form = document.getElementById('positionEntryDetails');
+    if (!form) return;
+    form.open = true;
+    form.scrollIntoView({ block: 'start' });
+    document.getElementById('posTicker')?.focus({ preventScroll: true });
+}
+
+document.addEventListener('keydown', event => {
+    const tab = event.target instanceof Element ? event.target.closest('[data-diary-tab]') : null;
+    if (!tab) return;
+    const tablist = tab.closest('[role="tablist"]');
+    if (!tablist) return;
+    const tabs = Array.from(tablist.querySelectorAll('[data-diary-tab]'));
+    const currentIndex = tabs.indexOf(tab);
+    if (currentIndex < 0) return;
+
+    let nextIndex;
+    switch (event.key) {
+        case 'ArrowRight':
+        case 'ArrowDown':
+            nextIndex = (currentIndex + 1) % tabs.length;
+            break;
+        case 'ArrowLeft':
+        case 'ArrowUp':
+            nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+            break;
+        case 'Home':
+            nextIndex = 0;
+            break;
+        case 'End':
+            nextIndex = tabs.length - 1;
+            break;
+        default:
+            return;
+    }
+
+    event.preventDefault();
+    tabs[nextIndex].click();
+    const selectedTab = Array.from(document.querySelectorAll('[data-diary-tab]'))
+        .find(candidate => candidate.dataset.diaryTab === tabs[nextIndex].dataset.diaryTab
+            && candidate.getClientRects().length > 0);
+    selectedTab?.focus();
+});
 
 function aggiornaDashboardPortfolio(snapshot) {
     snapshot.updatedAt = Date.now();
@@ -3609,10 +3679,15 @@ function aggiornaDashboardPortfolio(snapshot) {
     if (status) status.textContent = '';
 }
 
-function impostaModalita(m, el) {
+function impostaModalita(m) {
+    if (!['reale', 'demo'].includes(m)) return;
     modalitaCorrente = m;
-    document.querySelectorAll('#segmentedModalita button').forEach(b => b.classList.remove('active'));
-    el.classList.add('active');
+    document.querySelectorAll('.segmented-modalita button').forEach(button => {
+        const selected = button.dataset.mode === m;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    aggiornaSchedeDiario();
     ricalcolaPortafoglio();
 }
 

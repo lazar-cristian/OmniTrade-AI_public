@@ -27,3 +27,8 @@ Hidden features remain reversible in `FEATURES` in `app.js`:
 
 The Oggi view adds `todayHeading`, `homeKpiOpenPositions`, `homeOpenPositionsWrap`,
 and `homeNextSteps`; the open-positions table is rendered in both Oggi and Diario.
+
+The Diario views add tab/panel IDs `diaryTabPositions`, `diaryTabHistory`,
+`diaryTabJournal`, `diaryTabStatistics`, `diaryPanelPositions`, `diaryPanelHistory`,
+`diaryPanelStatistics`, and `diaryDemoBanner`; `positionEntryDetails` contains the
+existing wallet-position inputs without changing their storage or IDs.
