@@ -1,0 +1,17 @@
+# UI v2 JavaScript ID inventory
+
+Baseline inventory captured before the redesign. Preserve these IDs or update every
+dependent JavaScript reference when moving their elements.
+
+There are 163 literal IDs referenced through `getElementById` or ID selectors in
+`index.html`, `app.js`, and `auth.js`. `modaleAnnulla` and `modaleConferma` are
+created dynamically by the modal helper and are not present in the initial HTML.
+
+```text
+academyGlossary, academyStrategies, academyStrategiesGrid, accountEmail, accountExperienceLevel, accountLevelHint, accountNewPassword, aiBuilderPrompt, analysisJournalWrap, authBtnText, authEmail, authExperienceLevel, authExperienceWrap, authGate, authMessaggio, authPassword, authPasswordWrap, authSubmitBtn, authTabs, backtestHorizon, backtestRiskPerTrade, btnDailyDebrief, btnGeneraStrategiaAI, btnMarketAIAnalysis, btnPushDeviceToggle, btnPushTest, btnSalva, btnTodayBriefing, builderLibraryStatus, chatBox, chatInput, copilotDialog, copilotResponseLevel, costiOperativi, customSessionEnd, customSessionFields, customSessionStart, dailyDebriefOutput, dailyDebriefPanel, diarioWrap, equityCanvas, esameCoscienza, flowScoreOutput, glossarioGrid, homeFocusActions, homeFocusGoal, homeFocusProfileHint, homePortfolioStatus, homeRegimeScore, homeRegimeStatus, homeRegimeTitle, investingNewsWrap, investingUltimoAggiornamento, journalDirection, journalEntryPrice, journalEntryTime, journalExitPrice, journalPnl, journalResult, journalRiskReward, journalSaveButton, journalStopLoss, journalTakeProfit, journalTradeForm, kpiDeviazione, kpiDisciplina, kpiErroreFrequente, kpiExpectancy, kpiMaxDrawdown, kpiPnl, kpiPnlDisciplinato, kpiPnlPersoErrori, kpiPrezzo, kpiProfitFactor, kpiRR, kpiRecoveryFactor, kpiVolume, marketAIAnalysisOutput, marketAnalysisAsset, marketRegimeBanner, marketplaceListWrap, modaleAnnulla, modaleConferma, movImporto, movNota, movTipo, newsUltimoAggiornamento, notificheKeywords, notificheSoloKeywords, notificheSuono, orderBookAssenteMsg, orderBookAssenteTicker, orderBookPanel, orderBookSymbolLabel, orderBookWrap, outputConsole, paperAperteCount, paperLeverage, paperPnlRealizzato, paperPosizioniWrap, paperQty, paperQuoteStatus, paperSaldo, paperTicker, particleCanvas, posDirezione, posNota, posPrezzo, posQuantita, posRR, posTicker, posizioniAperteWrap, pushDevicesList, pushPermissionStatus, regimeAllocazione, regimeAzione, regimeBtc, regimeDescrizione, regimeDxy, regimeSp500, regimeTitolo, regimeVix, regimeYield, rr, savedStrategiesSelect, savedStrategyVersionSelect, segAcademy, segmentedModalita, sessionAnalysisResults, sessionFilter, sidebarEl, sidebarOverlay, soglia, storicoWrap, stratAsset, stratCategoria, stratChangelog, stratDescrizione, stratNome, stratPublic, stratTimeframe, thenDirezione, thenStopLoss, thenTakeProfit, ticker, tickerTapeInner, timeframe, timeframeCustom, toastContainer, todayBriefingOutput, togglePwBtn, traderMemoryOutput, traderMemoryPanel, tvNewsTimeline, tvSymbolInfo, tvTechAnalysis, tvVolumeChart, view-dashboard, view-news, visualRulesContainer, volTicker, volumeStatsWrap, vwapDataStatus
+```
+
+The view wrappers are resolved dynamically as `view-${viewId}` by `switchView`.
+Baseline view IDs: `dashboardHome`, `portafoglio`, `market-analysis`, `volumetrica`,
+`news`, `dashboard`, `builder`, `diario`, `regime`, `marketplace`, `papertrading`,
+`integrations`, `glossario`, and `account`.
