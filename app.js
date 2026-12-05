@@ -1,6 +1,5 @@
 /* ============ CONFIG SUPABASE ============ */
-const SUPABASE_URL = "https://qtwidsfqzfjapwiiuywq.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF0d2lkc2ZxemZqYXB3aWl1eXdxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0NTMwODksImV4cCI6MjA5OTAyOTA4OX0.p4hryHTNzcjVRj1JkE_tu_H84fK0hPclrZC6FKTAFf4";
+const { url: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY } = window.omniTradeSupabaseConfig;
 const sb = window.omniTradeSupabase;
 
 let chartJsPromise = null;
@@ -34,7 +33,7 @@ async function fetchConFallback(tipo, params, urlDiretto) {
     try {
         const queryParams = new URLSearchParams({ tipo, ...params }).toString();
         const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${queryParams}`;
-        const resp = await fetch(edgeUrl, { headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY } });
+        const resp = await fetch(edgeUrl, { headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Authorization': 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } });
         if (resp.ok) { console.log(`[Proxy 1-Supabase] OK per ${tipo}`); return resp; }
         console.warn(`[Proxy 1-Supabase] status ${resp.status} per ${tipo}`);
     } catch (e) { console.warn(`[Proxy 1-Supabase] errore per ${tipo}:`, e.message); }
@@ -812,7 +811,7 @@ async function fetchYahooChart(ticker, interval, range) {
     try {
         const response = await fetch(edgeUrl, {
             cache: 'no-store',
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
         });
         if (!response.ok) throw new Error(`Edge Function HTTP ${response.status}`);
         return await response.json();

@@ -1,7 +1,11 @@
 (() => {
-    const supabaseUrl = 'https://qtwidsfqzfjapwiiuywq.supabase.co';
-    const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhbGciOiJIUzI1NiIsInJlZiI6InF0d2lkc2ZxemZqYXB3aWl1eXdxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0NTMwODksImV4cCI6MjA5OTAyOTA4OX0.p4hryHTNzcjVRj1JkE_tu_H84fK0hPclrZC6FKTAFf4';
-    const authStorageKey = 'sb-qtwidsfqzfjapwiiuywq-auth-token';
+    const supabaseConfig = Object.freeze({
+        url: 'https://qtwidsfqzfjapwiiuywq.supabase.co',
+        publishableKey: 'sb_publishable_EXi4j7TrnPMKeAmiMduYpw_LHMgwzcz',
+        storageKey: 'sb-qtwidsfqzfjapwiiuywq-auth-token'
+    });
+    window.omniTradeSupabaseConfig = supabaseConfig;
+    const { url: supabaseUrl, publishableKey: supabasePublishableKey, storageKey: authStorageKey } = supabaseConfig;
     let authMode = 'login';
     let clientPromise = null;
     let workspaceScriptPromise = null;
@@ -21,7 +25,7 @@
                 document.head.appendChild(script);
             });
         clientPromise = library.then(() => {
-            const client = window.supabase.createClient(supabaseUrl, supabaseAnonKey, {
+            const client = window.supabase.createClient(supabaseUrl, supabasePublishableKey, {
                 auth: { storageKey: authStorageKey }
             });
             window.omniTradeSupabase = client;
@@ -55,7 +59,7 @@
         if (window.omniTradeWorkspaceLoaded) return Promise.resolve();
         if (workspaceScriptPromise) return workspaceScriptPromise;
         const script = document.createElement('script');
-        script.src = new URL('./app.js', document.baseURI).href;
+        script.src = new URL('./app.js?v=api-key-fix-1', document.baseURI).href;
         workspaceScriptPromise = new Promise((resolve, reject) => {
             script.addEventListener('load', () => {
                 if (!window.omniTradeWorkspaceLoaded) {
