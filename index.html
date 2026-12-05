@@ -2028,7 +2028,10 @@ async function eseguiAuth() {
             const { data, error } = await sb.auth.signUp({
                 email,
                 password,
-                options: { data: { experience_level: experienceLevel } }
+                options: {
+                    data: { experience_level: experienceLevel },
+                    emailRedirectTo: new URL(window.location.pathname, window.location.origin).href
+                }
             });
             if (error) throw error;
             if (data.session) {
