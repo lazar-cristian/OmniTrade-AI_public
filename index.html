@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>OmniTrade AI - Workspace Quantitativo</title>
 <meta name="description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI, il tuo workspace quantitativo per il trading.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OmniTrade AI - Workspace Quantitativo">
+<meta property="og:description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI.">
+<meta property="og:url" content="https://lazar-cristian.github.io/OmniTrade-AI_public/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="OmniTrade AI - Workspace Quantitativo">
+<meta name="twitter:description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI.">
 <meta name="theme-color" content="#06080b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -33,12 +40,15 @@
         --text-muted: #929aa5;
         --text-dark: #55606c;
         --glass-blur: blur(8px);
-        --transition: all 0.2s ease-out;
+        --transition: background-color 0.2s ease-out, border-color 0.2s ease-out, color 0.2s ease-out, box-shadow 0.2s ease-out, transform 0.2s ease-out, opacity 0.2s ease-out;
     }
 
     * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     [hidden] { display: none !important; }
+    .skip-link { position: absolute; left: -9999px; top: 0; z-index: 1000; padding: 10px 14px; background: var(--primary); color: #000; }
+    .skip-link:focus { left: 8px; top: 8px; }
+    body.app-hidden > .skip-link { display: none; }
 
     /* Custom scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -98,14 +108,14 @@
     }
     /* animated grid background on login screen */
     .auth-gate::before {
-        content: ''; position: absolute; inset: 0;
+        content: ''; position: absolute; inset: -48px;
         background-image: linear-gradient(rgba(0,255,163,0.03) 1px, transparent 1px),
                           linear-gradient(90deg, rgba(0,255,163,0.03) 1px, transparent 1px);
         background-size: 48px 48px;
         animation: gridScroll 20s linear infinite;
         pointer-events: none;
     }
-    @keyframes gridScroll { from { background-position: 0 0; } to { background-position: 48px 48px; } }
+    @keyframes gridScroll { from { transform: translate3d(0,0,0); } to { transform: translate3d(48px,48px,0); } }
 
     .auth-card {
         position: relative; z-index: 1;
@@ -171,13 +181,15 @@
         color: #eaecef; font-size: 14px;
         transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
     }
-    .auth-input-wrap input:focus {
+    .auth-input-wrap input:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
         border-color: var(--primary);
         box-shadow: 0 0 0 3px rgba(0,255,163,0.1);
         background: rgba(0,255,163,0.025);
     }
-    .auth-input-wrap input:focus + .input-icon-right,
-    .auth-input-wrap input:focus ~ .input-icon {
+    .auth-input-wrap input:focus-visible + .input-icon-right,
+    .auth-input-wrap input:focus-visible ~ .input-icon {
         color: var(--primary);
     }
     .auth-input-wrap .input-icon-right {
@@ -205,7 +217,7 @@
         padding: 10px; border-radius: 8px;
         background: transparent; color: var(--text-muted);
         border: none; font-weight: 600; font-size: 13px;
-        cursor: pointer; transition: all 0.25s;
+        cursor: pointer; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
         font-family: inherit;
     }
     .auth-tab-btn.active {
@@ -218,7 +230,7 @@
         background: linear-gradient(135deg, #00ffa3 0%, #00d4a0 100%);
         color: #06080b; font-size: 14px; font-weight: 700;
         cursor: pointer; font-family: inherit;
-        transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
         box-shadow: 0 4px 20px rgba(0,255,163,0.25);
         display: flex; align-items: center; justify-content: center; gap: 10px;
         margin-top: 6px;
@@ -248,15 +260,15 @@
     .auth-msg {
         min-height: 18px; font-size: 13px;
         margin-bottom: 14px; border-radius: 6px;
-        padding: 0; transition: all 0.2s;
+        padding: 0; transition: color 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out, padding 0.2s ease-out;
     }
     .auth-msg.error { color: var(--danger); padding: 10px 12px; background: rgba(255,77,77,0.07); border: 1px solid rgba(255,77,77,0.2); }
     .auth-msg.ok { color: var(--primary); padding: 10px 12px; background: rgba(0,255,163,0.07); border: 1px solid rgba(0,255,163,0.2); }
     .forgot-pw {
-        text-align: center; margin-top: 14px;
-        font-size: 12px; color: var(--text-muted);
-        cursor: pointer; text-decoration: none;
-        transition: color 0.2s;
+        display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 0;
+        border: 0; background: transparent; color: var(--text-muted);
+        font: inherit; font-size: 12px; text-align: center;
+        cursor: pointer; transition: color 0.2s;
     }
     .forgot-pw:hover { color: var(--primary); }
 
@@ -311,7 +323,8 @@
     .workspace-nav-label { margin: 12px 10px 4px; color: var(--text-dark); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
     .sidebar-menu { display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 0 12px; }
     .menu-item { 
-        padding: 12px 16px; color: var(--text-muted); 
+        width: 100%; padding: 12px 16px; border: 0; background: transparent;
+        color: var(--text-muted); font-family: inherit; text-align: left;
         text-decoration: none; font-weight: 500; font-size: 14.5px;
         border-radius: 8px; display: flex; align-items: center; gap: 12px; 
         cursor: pointer; transition: var(--transition); user-select: none; 
@@ -325,6 +338,7 @@
         background: var(--primary-glow);
     }
     .menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    button.menu-item { width: 100%; text-align: left; background: none; border: 0; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
     .sidebar-foot { padding: 15px 25px 0 25px; font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border-color); margin-top: 10px; line-height: 1.6; }
     .copilot-fab { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: auto; min-height: 48px; padding: 0 18px; border: 1px solid rgba(0,255,163,.45); border-radius: 999px; background: #00ffa3; color: #06120d; font: inherit; font-weight: 700; box-shadow: 0 10px 32px rgba(0,0,0,.4); cursor: pointer; }
     .copilot-fab:hover { transform: translateY(-2px); box-shadow: 0 12px 36px rgba(0,255,163,.2); }
@@ -425,7 +439,9 @@
     }
     .kpi-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; font-weight: 700; letter-spacing: 0.5px; }
     .kpi-value { font-size: 19px; font-weight: 700; color: #ffffff; font-family: 'Inter', sans-serif; }
-    .kpi-value.anomaly { color: var(--danger); animation: flash 1.5s infinite; }
+    .kpi-value.anomaly { color: var(--danger); animation: flash 1.5s 3; }
+    .kpi-value, .num, td { font-variant-numeric: tabular-nums; }
+    h1, h2, h3 { text-wrap: balance; }
     @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after {
             animation-duration: .01ms !important;
@@ -464,7 +480,14 @@
         background-position: right 12px center;
         padding-right: 36px;
     }
-    input:focus, select:focus, button:focus-visible { border-color: var(--primary); outline: none; box-shadow: 0 0 8px var(--primary-glow); background: rgba(255,255,255,0.04); }
+    input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+        border-color: var(--primary);
+        box-shadow: 0 0 8px var(--primary-glow);
+        background: rgba(255,255,255,0.04);
+    }
+    .form-label { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
     input[type="checkbox"], input[type="radio"] {
         width: 20px; height: 20px; flex: 0 0 20px; margin: 0; padding: 0;
         border: 0; border-radius: 4px; background: transparent;
@@ -586,6 +609,7 @@
     .toast.error { border-left-color: var(--danger); }
     .toast.info { border-left-color: var(--accent-blue); }
     .toast.fadeout { animation: toastOut .25s ease forwards; }
+    #paperQuoteStatus.is-stale { color: var(--danger); }
     @keyframes toastIn { from{transform:translateX(30px); opacity:0;} to{transform:translateX(0); opacity:1;} }
     @keyframes toastOut { from{opacity:1;} to{opacity:0; transform:translateX(30px);} }
 
@@ -686,71 +710,73 @@
 </style>
 </head>
 <body class="app-hidden">
+<a class="skip-link" href="#main">Vai al contenuto</a>
 
-<canvas id="particleCanvas"></canvas>
+<canvas id="particleCanvas" aria-hidden="true"></canvas>
 
 <div class="auth-gate" id="authGate">
     <div class="auth-card">
         <!-- Logo & Brand -->
         <div class="auth-logo-wrap">
-            <div class="auth-logo-icon">📊</div>
+            <div class="auth-logo-icon" aria-hidden="true">📊</div>
             <span class="brand-name">OmniTrade AI</span>
             <span class="brand-sub">Workspace Quantitativo</span>
         </div>
 
         <!-- Tab switcher Login / Registrati -->
-        <div class="auth-tabs" id="authTabs">
-            <button class="auth-tab-btn active" id="tabLogin" onclick="mostraTabAuth('login', this)">Accedi</button>
-            <button class="auth-tab-btn" id="tabRegistrati" onclick="mostraTabAuth('registrati', this)">Registrati</button>
+        <div class="auth-tabs" id="authTabs" role="tablist" aria-label="Tipo di accesso">
+            <button class="auth-tab-btn active" id="tabLogin" type="button" role="tab" aria-selected="true" tabindex="0" onclick="mostraTabAuth('login', this)">Accedi</button>
+            <button class="auth-tab-btn" id="tabRegistrati" type="button" role="tab" aria-selected="false" tabindex="-1" onclick="mostraTabAuth('registrati', this)">Registrati</button>
         </div>
 
-        <!-- Email -->
-        <div class="auth-input-wrap">
-            <label class="auth-input-label" for="authEmail">Indirizzo Email</label>
-            <div style="position:relative;">
-                <span class="input-icon" style="top:50%; transform:translateY(-50%);">✉️</span>
-                <input type="email" id="authEmail" placeholder="tuaemail@esempio.com"
-                       autocomplete="username" style="padding-left:40px;">
+        <form id="authForm" onsubmit="event.preventDefault(); eseguiAuth();">
+            <!-- Email -->
+            <div class="auth-input-wrap">
+                <label class="auth-input-label" for="authEmail">Indirizzo Email</label>
+                <div style="position:relative;">
+                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);">✉️</span>
+                    <input type="email" id="authEmail" placeholder="tuaemail@esempio.com"
+                           autocomplete="username" required aria-describedby="authMessaggio" style="padding-left:40px;">
+                </div>
             </div>
-        </div>
 
-        <!-- Password -->
-        <div class="auth-input-wrap" id="authPasswordWrap">
-            <label class="auth-input-label" for="authPassword">Password</label>
-            <div style="position:relative;">
-                <span class="input-icon" style="top:50%; transform:translateY(-50%);">🔑</span>
-                <input type="password" id="authPassword" placeholder="Almeno 6 caratteri"
-                       autocomplete="current-password" style="padding-left:40px; padding-right:44px;"
-                       onkeydown="if(event.key==='Enter') eseguiAuth()">
-                <button class="input-icon-right" onclick="togglePasswordVisibility()" id="togglePwBtn"
-                        aria-label="Mostra/nascondi password" type="button" tabindex="-1">👁</button>
+            <!-- Password -->
+            <div class="auth-input-wrap" id="authPasswordWrap">
+                <label class="auth-input-label" for="authPassword">Password</label>
+                <div style="position:relative;">
+                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);">🔑</span>
+                    <input type="password" id="authPassword" placeholder="Almeno 8 caratteri"
+                           autocomplete="current-password" minlength="8" required aria-describedby="authMessaggio" style="padding-left:40px; padding-right:44px;">
+                    <button class="input-icon-right" onclick="togglePasswordVisibility()" id="togglePwBtn"
+                            aria-label="Mostra password" aria-pressed="false" type="button"><span aria-hidden="true">👁</span></button>
+                </div>
             </div>
-        </div>
 
-        <div class="form-group" id="authExperienceWrap" style="display:none;">
-            <label for="authExperienceLevel">Il tuo livello di trading</label>
-            <select id="authExperienceLevel">
-                <option value="beginner">Principiante — guidami passo passo</option>
-                <option value="intermediate">Intermedio</option>
-                <option value="advanced">Avanzato</option>
-            </select>
-        </div>
+            <div class="form-group" id="authExperienceWrap" style="display:none;">
+                <label for="authExperienceLevel">Il tuo livello di trading</label>
+                <select id="authExperienceLevel">
+                    <option value="beginner">Principiante — guidami passo passo</option>
+                    <option value="intermediate">Intermedio</option>
+                    <option value="advanced">Avanzato</option>
+                </select>
+            </div>
 
-        <!-- Messaggio errore/successo -->
-        <div class="auth-msg" id="authMessaggio"></div>
+            <!-- Messaggio errore/successo -->
+            <div class="auth-msg" id="authMessaggio" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
-        <!-- Submit -->
-        <button class="btn-auth" id="authSubmitBtn" onclick="eseguiAuth()">
-            <span class="spinner"></span>
-            <span class="btn-auth-text" id="authBtnText">Accedi al Workspace</span>
-        </button>
+            <!-- Submit -->
+            <button class="btn-auth" id="authSubmitBtn" type="submit">
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="btn-auth-text" id="authBtnText">Accedi al Workspace</span>
+            </button>
 
-        <!-- Forgot password -->
-        <p class="forgot-pw" onclick="richiediResetPassword()">Password dimenticata? Recupera accesso →</p>
+            <!-- Forgot password -->
+            <button class="forgot-pw" type="button" onclick="richiediResetPassword()">Password dimenticata? Recupera accesso →</button>
+        </form>
 
         <!-- Security badge -->
         <div class="auth-security-badge">
-            <span class="lock-icon">🔒</span>
+            <span class="lock-icon" aria-hidden="true">🔒</span>
             <span>Connessione TLS · Dati cifrati su Supabase</span>
         </div>
     </div>
@@ -768,39 +794,39 @@
     <div class="workspace-picker" aria-label="Aree di lavoro">
         <p class="workspace-picker-label">Workspace</p>
         <div class="workspace-picker-grid">
-            <button type="button" class="workspace-tab active" data-workspace="dashboard" onclick="setWorkspace('dashboard')">⌂ Dashboard</button>
-            <button type="button" class="workspace-tab" data-workspace="macro" onclick="setWorkspace('macro')">◷ Macro</button>
-            <button type="button" class="workspace-tab" data-workspace="analysis" onclick="setWorkspace('analysis')">⌁ Analisi</button>
-            <button type="button" class="workspace-tab" data-workspace="backtest" onclick="setWorkspace('backtest')">▤ Backtest</button>
-            <button type="button" class="workspace-tab" data-workspace="performance" onclick="setWorkspace('performance')">↗ Performance</button>
-            <button type="button" class="workspace-tab" data-workspace="learning" onclick="setWorkspace('learning')">◎ Learning</button>
-            <button type="button" class="workspace-tab" data-workspace="account" onclick="setWorkspace('account')">⚙ Account</button>
+            <button type="button" class="workspace-tab active" data-workspace="dashboard" onclick="setWorkspace('dashboard')"><span aria-hidden="true">⌂</span> Dashboard</button>
+            <button type="button" class="workspace-tab" data-workspace="macro" onclick="setWorkspace('macro')"><span aria-hidden="true">◷</span> Macro</button>
+            <button type="button" class="workspace-tab" data-workspace="analysis" onclick="setWorkspace('analysis')"><span aria-hidden="true">⌁</span> Analisi</button>
+            <button type="button" class="workspace-tab" data-workspace="backtest" onclick="setWorkspace('backtest')"><span aria-hidden="true">▤</span> Backtest</button>
+            <button type="button" class="workspace-tab" data-workspace="performance" onclick="setWorkspace('performance')"><span aria-hidden="true">↗</span> Performance</button>
+            <button type="button" class="workspace-tab" data-workspace="learning" onclick="setWorkspace('learning')"><span aria-hidden="true">◎</span> Learning</button>
+            <button type="button" class="workspace-tab" data-workspace="account" onclick="setWorkspace('account')"><span aria-hidden="true">⚙</span> Account</button>
         </div>
     </div>
-    <div class="sidebar-menu">
+    <nav class="sidebar-menu" aria-label="Strumenti principali">
         <p class="workspace-nav-label">Strumenti</p>
-        <div class="menu-item active" data-workspaces="dashboard" tabindex="0" onclick="switchView('dashboardHome', this)">⌂ Panoramica</div>
-        <div class="menu-item" data-workspaces="macro" tabindex="0" onclick="switchView('news', this)">📰 Macro &amp; News</div>
-        <div class="menu-item" data-workspaces="macro" tabindex="0" onclick="switchView('regime', this)">🌐 Market Regime</div>
-        <div class="menu-item" data-workspaces="analysis" tabindex="0" onclick="switchView('market-analysis', this)">📈 Analisi mercato</div>
-        <div class="menu-item" data-workspaces="analysis" tabindex="0" onclick="switchView('volumetrica', this)">📊 Flussi &amp; Order Book</div>
-        <div class="menu-item" data-workspaces="backtest" tabindex="0" onclick="switchView('builder', this)">🛠️ Strategy Builder</div>
-        <div class="menu-item" data-workspaces="backtest" tabindex="0" onclick="switchView('marketplace', this)">🏛️ Marketplace strategie</div>
-        <div class="menu-item" data-workspaces="backtest" tabindex="0" onclick="switchView('dashboard', this)">🧪 Backtest Lab</div>
-        <div class="menu-item" data-workspaces="backtest" tabindex="0" onclick="apriSessionAnalysis(this)">📈 Session Analysis</div>
-        <div class="menu-item" data-workspaces="backtest" tabindex="0" onclick="switchView('papertrading', this)">🎮 Paper Trading</div>
-        <div class="menu-item" data-workspaces="performance" tabindex="0" onclick="switchView('portafoglio', this)">💼 Portfolio</div>
-        <div class="menu-item" data-workspaces="performance" tabindex="0" onclick="switchView('diario', this)">🗂️ Journal &amp; Trader Memory</div>
-        <div class="menu-item" data-workspaces="learning" tabindex="0" onclick="switchView('glossario', this)">📚 Academy &amp; Glossario</div>
-        <div class="menu-item" data-workspaces="account" tabindex="0" onclick="switchView('account', this)">⚙ Profilo &amp; Dispositivi</div>
-        <div class="menu-item" data-workspaces="account" tabindex="0" onclick="switchView('integrations', this)">🔌 Integrazioni</div>
-    </div>
+        <button class="menu-item active" type="button" data-workspaces="dashboard" onclick="switchView('dashboardHome', this)"><span aria-hidden="true">⌂</span> Panoramica</button>
+        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('news', this)"><span aria-hidden="true">📰</span> Macro &amp; News</button>
+        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('regime', this)"><span aria-hidden="true">🌐</span> Market Regime</button>
+        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('market-analysis', this)"><span aria-hidden="true">📈</span> Analisi mercato</button>
+        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('volumetrica', this)"><span aria-hidden="true">📊</span> Flussi &amp; Order Book</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('builder', this)"><span aria-hidden="true">🛠️</span> Strategy Builder</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('marketplace', this)"><span aria-hidden="true">🏛️</span> Marketplace strategie</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('dashboard', this)"><span aria-hidden="true">🧪</span> Backtest Lab</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="apriSessionAnalysis(this)"><span aria-hidden="true">📈</span> Session Analysis</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('papertrading', this)"><span aria-hidden="true">🎮</span> Paper Trading</button>
+        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('portafoglio', this)"><span aria-hidden="true">💼</span> Portfolio</button>
+        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('diario', this)"><span aria-hidden="true">🗂️</span> Journal &amp; Trader Memory</button>
+        <button class="menu-item" type="button" data-workspaces="learning" onclick="switchView('glossario', this)"><span aria-hidden="true">📚</span> Academy &amp; Glossario</button>
+        <button class="menu-item" type="button" data-workspaces="account" onclick="switchView('account', this)"><span aria-hidden="true">⚙</span> Profilo &amp; Dispositivi</button>
+        <button class="menu-item" type="button" data-workspaces="account" onclick="switchView('integrations', this)"><span aria-hidden="true">🔌</span> Integrazioni</button>
+    </nav>
     <div class="sidebar-foot">
         Workspace personale · Dati sincronizzati in sicurezza
     </div>
 </div>
 
-<div class="workspace">
+<main class="workspace" id="main" tabindex="-1">
     <div class="ticker-tape-wrap">
         <div class="tradingview-widget-container">
             <div class="tradingview-widget-container__widget" id="tickerTapeInner"></div>
@@ -911,7 +937,7 @@
 
         <div class="panel" style="margin-top:20px;">
             <h2>Curva Equity</h2>
-            <div style="height:260px;"><canvas id="equityCanvas"></canvas></div>
+            <div style="height:260px;"><canvas id="equityCanvas" role="img" aria-label="Grafico della curva di equity"></canvas></div>
         </div>
 
         <div class="dashboard-grid" style="margin-top:20px;">
@@ -937,7 +963,7 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label for="posTicker">Ticker</label>
-                        <input type="text" id="posTicker" list="tickerSuggestions" value="BTC-USD">
+                        <input type="text" id="posTicker" list="tickerSuggestions" value="BTC-USD" spellcheck="false" autocapitalize="off">
                     </div>
                     <div class="form-group">
                         <label for="posDirezione">Direzione</label>
@@ -992,7 +1018,7 @@
         <div class="form-row" style="align-items:flex-end; max-width:620px;">
             <div class="form-group">
                 <label for="marketAnalysisAsset">Asset selezionato per Flow Score e AI Analysis</label>
-                <input id="marketAnalysisAsset" type="text" list="tickerSuggestions" value="BTC-USD" maxlength="24" autocomplete="off" onchange="aggiornaFlowScore({refreshOrderBook:true})">
+                <input id="marketAnalysisAsset" type="text" list="tickerSuggestions" value="BTC-USD" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="off" onchange="aggiornaFlowScore({refreshOrderBook:true})">
             </div>
         </div>
         <div class="analysis-path-grid">
@@ -1002,7 +1028,7 @@
             </button>
             <button class="home-action" type="button" onclick="apriWorkspace('macro','regime')">
                 <strong>Market Regime</strong>
-                Rivedi il contesto macro e le cinque fonti attualmente disponibili.
+                Rivedi il contesto macro e le cinque fonti monitorate, usando una stima quando almeno tre sono disponibili.
             </button>
             <button class="home-action" type="button" onclick="apriWorkspace('backtest','dashboard')">
                 <strong>VWAP &amp; Backtest Lab</strong>
@@ -1046,7 +1072,7 @@
             <div class="form-row">
                 <div class="form-group">
                     <label for="volTicker">Ticker</label>
-                    <input type="text" id="volTicker" list="tickerSuggestions" value="BTC-USD">
+                    <input type="text" id="volTicker" list="tickerSuggestions" value="BTC-USD" spellcheck="false" autocapitalize="off">
                 </div>
                 <div class="form-group" style="display:flex; align-items:flex-end;">
                     <button class="btn-main" onclick="caricaVolumetrica()" style="margin:0;">📡 Aggiorna Volumetrica</button>
@@ -1101,7 +1127,7 @@
             <p class="placeholder-text" style="margin:0 0 15px;">Parole chiave e suono si applicano solo al polling mentre la pagina è aperta; non sostituiscono le categorie Web Push.</p>
             <div class="form-row">
                 <div class="form-group">
-                    <label>Parole Chiave Importanti (separate da virgola)</label>
+                    <label for="notificheKeywords">Parole Chiave Importanti (separate da virgola)</label>
                     <input type="text" id="notificheKeywords" value="FED, BCE, CPI, inflazione, tassi, disoccupazione, FOMC, PIL, tassi d'interesse, tassi di interesse, breaking, shock, crypto, BTC, ETH" onchange="salvaImpostazioniNotifiche()">
                 </div>
             </div>
@@ -1164,7 +1190,7 @@
                 <h2>1 · Configura il test</h2>
                 <div class="form-group">
                     <label for="ticker">Asset (ticker Yahoo Finance, es. BTC-USD, AAPL, ^GSPC, EURUSD=X)</label>
-                    <input type="text" id="ticker" list="tickerSuggestions" value="BTC-USD" placeholder="Scrivi un ticker qualsiasi..." autocomplete="off">
+                    <input type="text" id="ticker" list="tickerSuggestions" value="BTC-USD" placeholder="Scrivi un ticker qualsiasi…" autocomplete="off" spellcheck="false" autocapitalize="off">
                     <datalist id="tickerSuggestions">
                         <option value="BTC-USD"><option value="ETH-USD"><option value="^GSPC">
                         <option value="^DJI"><option value="^IXIC"><option value="^NDX">
@@ -1176,7 +1202,7 @@
                 <div class="form-group">
                     <label for="timeframe">Timeframe operativo (intervalli supportati da Yahoo Finance)</label>
                     <select id="timeframe">
-                        <option value="1m">1 Minuto (Tick/Scalping estremo)</option>
+                        <option value="1m">1 Minuto</option>
                         <option value="2m">2 Minuti</option>
                         <option value="5m">5 Minuti (Scalping)</option>
                         <option value="15m">15 Minuti (Day Trading)</option>
@@ -1190,17 +1216,17 @@
                         <option value="1mo">1 Mese</option>
                         <option value="3mo">3 Mesi</option>
                     </select>
-                    <input type="text" id="timeframeCustom" placeholder="...oppure un intervallo supportato (es. 15m, 1h, 1d)" autocomplete="off" style="margin-top:8px;">
+                    <input type="text" id="timeframeCustom" aria-label="Timeframe personalizzato" placeholder="…oppure un intervallo supportato (es. 15m, 1h, 1d)" autocomplete="off" spellcheck="false" autocapitalize="off" style="margin-top:8px;">
                 </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="sessionFilter">Filtro Sessione (Session Engine)</label>
                         <select id="sessionFilter" onchange="toggleCustomBacktestSession()">
                             <option value="ALL" selected>Tutte le Sessioni (24h)</option>
-                            <option value="TOKYO">Tokyo / Asia (00:00 - 08:00 ora locale)</option>
-                            <option value="LONDON">Londra (07:00 - 15:30 ora locale)</option>
-                            <option value="NEW_YORK">New York (09:30 - 16:00 ora locale)</option>
-                            <option value="LONDON_NY_OVERLAP">Overlap Londra - New York (08:00 - 10:00 New York)</option>
+                            <option value="TOKYO">Tokyo (09:00–15:30, Asia/Tokyo)</option>
+                            <option value="LONDON">Londra (08:00–16:30, Europe/London)</option>
+                            <option value="NEW_YORK">New York (09:30–16:00, America/New_York)</option>
+                            <option value="LONDON_NY_OVERLAP">Overlap Londra–New York (intersezione automatica con ora legale)</option>
                             <option value="CUSTOM">Sessione personalizzata (ora locale)</option>
                         </select>
                     </div>
@@ -1275,19 +1301,19 @@
             <div class="vwap-charts-grid">
                 <section class="vwap-chart-card">
                     <h3>Prezzo di chiusura e VWAP stimato</h3>
-                    <div class="vwap-chart-area"><canvas id="vwapPriceChart" aria-label="Grafico prezzo e VWAP"></canvas></div>
+                    <div class="vwap-chart-area"><canvas id="vwapPriceChart" role="img" aria-label="Grafico prezzo e VWAP"></canvas></div>
                 </section>
                 <section class="vwap-chart-card">
                     <h3>Volume per candela</h3>
-                    <div class="vwap-chart-area"><canvas id="vwapVolumeChart" aria-label="Grafico dei volumi"></canvas></div>
+                    <div class="vwap-chart-area"><canvas id="vwapVolumeChart" role="img" aria-label="Grafico dei volumi"></canvas></div>
                 </section>
                 <section class="vwap-chart-card">
                     <h3>Equity curve del backtest (R cumulati)</h3>
-                    <div class="vwap-chart-area"><canvas id="vwapEquityChart" aria-label="Equity curve del backtest"></canvas></div>
+                    <div class="vwap-chart-area"><canvas id="vwapEquityChart" role="img" aria-label="Equity curve del backtest"></canvas></div>
                 </section>
                 <section class="vwap-chart-card">
                     <h3>Drawdown del backtest (R)</h3>
-                    <div class="vwap-chart-area"><canvas id="vwapDrawdownChart" aria-label="Drawdown del backtest"></canvas></div>
+                    <div class="vwap-chart-area"><canvas id="vwapDrawdownChart" role="img" aria-label="Drawdown del backtest"></canvas></div>
                 </section>
             </div>
         </div>
@@ -1314,7 +1340,7 @@
                     <div class="msg ai">Sono il Copilot di OmniTrade AI. Posso aiutarti a interpretare i dati disponibili, distinguendo osservazioni e ipotesi.</div>
                 </div>
                 <div class="chat-input-area">
-                    <input type="text" id="chatInput" placeholder="Scrivi un messaggio..." onkeydown="if(event.key==='Enter') inviaInChat()">
+                    <input type="text" id="chatInput" aria-label="Messaggio per AI Copilot" placeholder="Scrivi un messaggio…" onkeydown="if(event.key==='Enter') inviaInChat()">
                     <button class="btn-main" onclick="inviaInChat()">Invia</button>
                 </div>
             </div>
@@ -1360,7 +1386,7 @@
                 <h2>🤖 AI Strategy Builder (Prompt -> Struttura)</h2>
                 <p class="placeholder-text" style="font-size:12px; margin-bottom:12px;">Descrivi la tua idea di trading in linguaggio naturale. L'AI estrarrà le regole logiche IF/THEN e imposterà il backtest.</p>
                 <div class="form-group">
-                    <textarea id="aiBuilderPrompt" rows="3" style="width:100%; resize:vertical;" placeholder="Es: Voglio una strategia di Mean Reversion su BTC-USD a 15 minuti. Entra se il prezzo devia del 1.5% dal VWAP con assorbimento volumetrico durante la sessione di Londra..."></textarea>
+                    <textarea id="aiBuilderPrompt" aria-label="Descrizione della strategia da generare" rows="3" style="width:100%; resize:vertical;" placeholder="Es: Voglio una strategia di Mean Reversion su BTC-USD a 15 minuti. Entra se il prezzo devia del 1.5% dal VWAP con assorbimento volumetrico durante la sessione di Londra…"></textarea>
                 </div>
                 <button class="btn-main" id="btnGeneraStrategiaAI" onclick="generaStrategiaConAI()" style="width:100%;">⚡ Genera Strategia Strutturata</button>
             </div>
@@ -1418,22 +1444,23 @@
                 <!-- Condizione 1 -->
                 <div class="rule-card" style="background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
                     <span style="font-weight:700; color:var(--primary); font-size:12px;">IF (Trigger):</span>
-                    <select class="rule-indicator" style="width:auto; padding:8px 10px; font-size:12px;">
+                    <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
                         <option value="VWAP_DEV" selected>Deviazione VWAP (%)</option>
                         <option value="VOLUME_TICK">Picco Volume Tick</option>
                         <option value="LIQUIDITY_SWEEP">Sweep Minimi/Massimi</option>
                     </select>
-                    <select class="rule-operator" style="width:auto; padding:8px 10px; font-size:12px;">
+                    <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
                         <option value="GREATER">&gt; Maggiore di</option>
                         <option value="LESS">&lt; Minore di</option>
                         <option value="CROSSES">Incrocia</option>
                     </select>
-                    <input type="number" class="rule-value" value="1.5" step="0.1" style="width:90px; padding:8px 10px; font-size:12px;">
+                    <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="1.5" step="0.1" style="width:90px; padding:8px 10px; font-size:12px;">
                     <span style="color:var(--text-muted); font-size:12px;">durante la sessione:</span>
-                    <select class="rule-session" style="width:auto; padding:8px 10px; font-size:12px;">
-                        <option value="LONDON" selected>Londra (07:00-15:30 UTC)</option>
-                        <option value="NEW_YORK">New York (13:30-20:00 UTC)</option>
-                        <option value="LONDON_NY_OVERLAP">Overlap Londra-NY</option>
+                    <select class="rule-session" aria-label="Sessione di mercato della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+                        <option value="TOKYO">Tokyo (09:00–15:30 Asia/Tokyo)</option>
+                        <option value="LONDON" selected>Londra (08:00–16:30 Europe/London)</option>
+                        <option value="NEW_YORK">New York (09:30–16:00 America/New_York)</option>
+                        <option value="LONDON_NY_OVERLAP">Overlap Londra–New York (intersezione automatica)</option>
                         <option value="ALL">Qualsiasi Sessione</option>
                     </select>
                 </div>
@@ -1444,14 +1471,14 @@
                 <h3 style="margin:0 0 10px 0; font-size:13px; color:var(--primary); text-transform:uppercase;">THEN (Azione &amp; Gestione Posizione):</h3>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Direzione Ingresso</label>
+                        <label for="thenDirezione">Direzione Ingresso</label>
                         <select id="thenDirezione">
                             <option value="contrarian" selected>Mean Reversion (Contrarian: Short se sopra VWAP, Long se sotto)</option>
                             <option value="trend">Trend Following (Long su rottura massimi, Short su minimi)</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Take Profit Target</label>
+                        <label for="thenTakeProfit">Take Profit Target</label>
                         <select id="thenTakeProfit">
                             <option value="VWAP" selected>Rientro al VWAP (Fair Value)</option>
                             <option value="RR_2">Rapporto R/R Fisso (1:2)</option>
@@ -1459,7 +1486,7 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Stop Loss Iniziale</label>
+                        <label for="thenStopLoss">Stop Loss Iniziale</label>
                         <select id="thenStopLoss">
                             <option value="1R" selected>1R Rischio Calcolato</option>
                             <option value="SWING">Oltre ultimo Swing High/Low</option>
@@ -1655,7 +1682,7 @@
                 <div>
                     <span style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);">Regime dai dati aggiornati:</span>
                     <h1 style="margin:4px 0; color:var(--text-muted); font-size:28px;" id="regimeTitolo">DATI NON ANCORA CALCOLATI</h1>
-                    <p style="margin:0; font-size:13px; color:var(--text-main);" id="regimeDescrizione">Aggiorna il regime per caricare le cinque fonti. Se una fonte manca, il risultato viene indicato come non disponibile.</p>
+                    <p style="margin:0; font-size:13px; color:var(--text-main);" id="regimeDescrizione">Aggiorna il regime. Da 3 a 5 fonti disponibili producono una stima basata sui soli dati ricevuti; sotto 3 non è disponibile.</p>
                 </div>
                 <div style="background:rgba(0,0,0,0.3); border:1px solid var(--border-color); border-radius:10px; padding:12px 18px; text-align:right;">
                     <span style="font-size:11px; color:var(--text-muted);">Punteggio sintetico</span>
@@ -1694,7 +1721,7 @@
             <div class="kpi-card">
                 <div class="kpi-label">Fonti disponibili</div>
                 <div class="kpi-value" id="regimeAllocazione" style="color:var(--text-muted);">0 / 5</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Tutte necessarie per il regime</div>
+                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Almeno 3 per stimare il regime</div>
             </div>
         </div>
 
@@ -1726,10 +1753,10 @@
         <div class="toolbar">
             <div>
                 <h2 style="border:none; margin:0; padding:0;">🎮 Paper Trading Simulator</h2>
-                <p class="placeholder-text" style="margin:4px 0 0 0;">Solo simulazione: non è collegato a un exchange e non invia ordini reali. Prezzi, esecuzioni e uscite possono essere simulati o usare valori di fallback; non usare come feed o esecuzione live.</p>
+                <p class="placeholder-text" style="margin:4px 0 0 0;">Solo simulazione: non è collegato a un exchange e non invia ordini reali. I prezzi provengono dai dati disponibili del provider, possono essere ritardati e non sono un feed di esecuzione.</p>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="btn-sec" onclick="resetContoDemo()">🔄 Reset Saldo ($100,000)</button>
+                <button class="btn-sec" type="button" onclick="resetContoDemo()">🔄 Reset Saldo ($100,000)</button>
             </div>
         </div>
         <nav class="workflow-strip" aria-label="Workflow di trading">
@@ -1763,24 +1790,26 @@
             <div class="panel">
                 <h2>⚡ Esecuzione Ordine a Mercato</h2>
                 <div class="form-group">
-                    <label>Ticker</label>
-                    <input type="text" id="paperTicker" value="BTC-USD">
+                    <label for="paperTicker">Ticker</label>
+                    <input type="text" id="paperTicker" value="BTC-USD" required spellcheck="false" autocapitalize="off">
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Quantità</label>
-                        <input type="number" id="paperQty" value="0.1" step="0.01">
+                        <label for="paperQty">Quantità</label>
+                        <input type="number" id="paperQty" value="0.1" min="0.01" step="0.01" required>
                     </div>
                     <div class="form-group">
-                        <label>Leva</label>
+                        <label for="paperLeverage">Leva</label>
                         <select id="paperLeverage">
                             <option value="1">1x (Spot / No Leva)</option>
                             <option value="2">2x</option>
-                            <option value="5" selected>5x</option>
+                            <option value="5">5x</option>
                             <option value="10">10x</option>
                         </select>
+                        <p class="placeholder-text" style="margin:6px 0 0;">Le leve alte amplificano anche le perdite.</p>
                     </div>
                 </div>
+                <p id="paperQuoteStatus" class="placeholder-text" role="status" aria-live="polite">Prezzo di mercato non ancora verificato.</p>
                 <div style="display:flex; gap:10px; margin-top:14px;">
                     <button class="btn-main" style="flex:1;" onclick="eseguiOrdinePaper('long')">🟢 BUY / LONG</button>
                     <button class="btn-main" style="flex:1; background:#ff4d4d;" onclick="eseguiOrdinePaper('short')">🔴 SELL / SHORT</button>
@@ -1810,10 +1839,10 @@
                 <h2>📊 MetaTrader 5 — non operativo</h2>
                 <p class="placeholder-text" style="font-size:12.5px; line-height:1.5;">Il bridge e l’importazione dei report non sono implementati; nessun account MT5 è connesso.</p>
                 <div class="form-group">
-                    <label>Stato connessione MT5 EA</label>
+                    <p class="form-label" id="mt5ConnectionLabel">Stato connessione MT5 EA</p>
                     <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
                         <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:#ffb020;"></span>
-                        <span style="font-weight:600; font-size:13px; color:#ffb020;">Non connesso</span>
+                        <span style="font-weight:600; font-size:13px; color:#ffb020;" aria-labelledby="mt5ConnectionLabel">Non connesso</span>
                     </div>
                 </div>
                 <div class="form-group">
@@ -1857,7 +1886,7 @@
         <div class="dashboard-grid">
             <section class="panel">
                 <h2>👤 Profilo</h2>
-                <div class="form-group"><label>Email account</label><p id="accountEmail" class="placeholder-text" style="margin:0;">Caricamento…</p></div>
+                <div class="form-group"><p class="form-label" id="accountEmailLabel">Email account</p><p id="accountEmail" class="placeholder-text" aria-labelledby="accountEmailLabel" style="margin:0;">Caricamento…</p></div>
                 <div class="form-group"><label for="accountExperienceLevel">Livello di esperienza</label>
                     <select id="accountExperienceLevel">
                         <option value="beginner">Principiante</option>
@@ -1883,11 +1912,11 @@
             <button class="btn-main" type="button" onclick="apriWorkspace('macro','news'); setTimeout(() => document.getElementById('pushDevicesList')?.scrollIntoView({behavior:'smooth',block:'start'}), 150);">Gestisci dispositivi e notifiche</button>
         </section>
     </div>
-</div>
+</main>
 
-<div id="toastContainer"></div>
+<div id="toastContainer" role="status" aria-live="polite"></div>
 <button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot">✦ Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=api-key-fix-1"></script>
+<script defer src="./auth.js?v=20261205.1"></script>
 </body>
 </html>

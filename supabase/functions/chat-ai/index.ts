@@ -10,6 +10,11 @@
 
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
 const DEFAULT_MODEL = Deno.env.get("OPENROUTER_MODEL") || "meta-llama/llama-3.1-8b-instruct:free";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const AI_RATE_LIMIT = 10;
+const AI_RATE_WINDOW_SECONDS = 60;
 const RESPONSE_LEVELS = {
   quick: {
     model: Deno.env.get("OPENROUTER_QUICK_MODEL") || DEFAULT_MODEL,
@@ -31,11 +36,91 @@ const RESPONSE_LEVELS = {
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "Retry-After",
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function verificaLimiteAI(req: Request): Promise<Response | null> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
+    console.error("[chat-ai] Configurazione Supabase mancante per il controllo del limite.");
+    return new Response(
+      JSON.stringify({ errore: "Controllo di sicurezza AI non disponibile. Riprova più tardi." }),
+      { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+
+  const authorization = req.headers.get("authorization") || "";
+  if (!/^Bearer\s+\S+$/i.test(authorization)) {
+    return new Response(
+      JSON.stringify({ errore: "Autenticazione richiesta." }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+
+  const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: authorization },
+  });
+  if (!userResponse.ok) {
+    return new Response(
+      JSON.stringify({ errore: "Sessione non valida. Effettua di nuovo l'accesso." }),
+      { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+
+  const user: { id?: unknown; is_anonymous?: unknown } = await userResponse.json();
+  if (typeof user?.id !== "string" || user.is_anonymous) {
+    return new Response(
+      JSON.stringify({ errore: "Accedi con un account per usare l'AI Copilot." }),
+      { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+
+  const limitResponse = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_ai_rate_limit`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      p_user_id: user.id,
+      p_max_requests: AI_RATE_LIMIT,
+      p_window_seconds: AI_RATE_WINDOW_SECONDS,
+    }),
+  });
+  if (!limitResponse.ok) {
+    console.error("[chat-ai] Chiamata al rate limiter non riuscita:", limitResponse.status);
+    return new Response(
+      JSON.stringify({ errore: "Controllo di sicurezza AI non disponibile. Riprova più tardi." }),
+      { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+
+  if (await limitResponse.json() !== true) {
+    return new Response(
+      JSON.stringify({ errore: "Hai raggiunto il limite di 10 richieste AI al minuto. Riprova tra poco." }),
+      {
+        status: 429,
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Retry-After": String(AI_RATE_WINDOW_SECONDS) },
+      },
+    );
+  }
+  return null;
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return new Response(
+      JSON.stringify({ errore: "Metodo non supportato." }),
+      { status: 405, headers: { ...corsHeaders, "Content-Type": "application/json", Allow: "POST, OPTIONS" } },
+    );
   }
 
   try {
@@ -46,18 +131,36 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const body = await req.json();
-    const messaggio = body?.messaggio;
-    const livello = body?.livello ?? "trading";
-    const contesto = body?.contesto ?? "";
-    const formato = body?.formato ?? "compact";
+    const rateLimitResponse = await verificaLimiteAI(req);
+    if (rateLimitResponse) return rateLimitResponse;
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return new Response(
+        JSON.stringify({ errore: "Il corpo della richiesta deve essere JSON valido." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+    if (!isRecord(body)) {
+      return new Response(
+        JSON.stringify({ errore: "Il corpo della richiesta deve essere un oggetto JSON." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const messaggio = body.messaggio;
+    const livello = body.livello ?? "trading";
+    const contesto = body.contesto ?? "";
+    const formato = body.formato ?? "compact";
     if (typeof messaggio !== "string" || !messaggio.trim() || messaggio.length > 8000) {
       return new Response(
         JSON.stringify({ errore: "Il campo 'messaggio' deve contenere da 1 a 8000 caratteri." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
-    if (!Object.hasOwn(RESPONSE_LEVELS, livello)) {
+    if (typeof livello !== "string" || !Object.hasOwn(RESPONSE_LEVELS, livello)) {
       return new Response(
         JSON.stringify({ errore: "Livello di risposta non valido." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -69,7 +172,7 @@ Deno.serve(async (req: Request) => {
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
-    if (!["compact", "json", "free"].includes(formato)) {
+    if (typeof formato !== "string" || !["compact", "json", "free"].includes(formato)) {
       return new Response(
         JSON.stringify({ errore: "Formato di risposta non valido." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
