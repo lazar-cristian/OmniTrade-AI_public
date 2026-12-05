@@ -610,10 +610,33 @@ function apriSessionAnalysis(element = null) {
         .find(item => item.dataset.workspaces.split(/\s+/).includes('backtest') && item.textContent.includes('Session Analysis'));
     if (sessionMenuItem) switchView('dashboard', sessionMenuItem);
     else setWorkspace('backtest', 'dashboard');
+    aggiornaStepperStrategie('results');
     window.setTimeout(() => {
         const target = document.getElementById('sessionAnalysisResults') || document.getElementById('outputConsole');
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target?.scrollIntoView({ block: 'start' });
     }, 150);
+}
+
+function aggiornaStepperStrategie(passo) {
+    if (!['rules', 'test', 'results'].includes(passo)) return;
+    document.querySelectorAll('[data-strategy-step]').forEach(button => {
+        if (button.dataset.strategyStep === passo) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+    });
+}
+
+function apriPassoStrategia(passo) {
+    switch (passo) {
+        case 'rules':
+            apriWorkspace('backtest', 'builder');
+            break;
+        case 'test':
+            apriWorkspace('backtest', 'dashboard');
+            break;
+        case 'results':
+            apriSessionAnalysis();
+            break;
+    }
 }
 
 function applicaFeatureFlags() {
@@ -678,6 +701,8 @@ function switchView(viewId, element) {
         });
     }
     view.classList.add('active');
+    if (viewId === 'builder') aggiornaStepperStrategie('rules');
+    if (viewId === 'dashboard') aggiornaStepperStrategie('test');
     if (viewId === 'diario') schedaDiarioCorrente = 'journal';
     if (viewId === 'portafoglio') schedaDiarioCorrente = 'positions';
     if (viewId === 'portafoglio' || viewId === 'diario') aggiornaSchedeDiario();
@@ -1504,6 +1529,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         ? `<p class="placeholder-text">Ore migliori: ${hourly.slice(0, 3).map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}<br>Ore peggiori: ${hourly.slice(-3).reverse().map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}. Fuso: ${escapeHtml(series.meta.timezone)}; minimo 2 trade per ora.</p>`
         : '<p class="placeholder-text">Campione insufficiente per confrontare le ore (servono almeno due trade per ora).</p>';
 
+    aggiornaStepperStrategie('results');
     consoleBox.innerHTML = `
         <div class="report-section">
             <div class="report-title">Backtest VWAP su candele storiche</div>
@@ -2306,13 +2332,25 @@ async function caricaStrategiePersonali() {
     const select = document.getElementById('savedStrategiesSelect');
     if (!select) return;
     const { data: { session } } = await sb.auth.getSession();
-    if (!session) return;
+    if (!session) {
+        const list = document.getElementById('savedStrategiesList');
+        if (list) list.replaceChildren(Object.assign(document.createElement('li'), {
+            className: 'placeholder-text',
+            textContent: 'Accedi per caricare le strategie salvate.'
+        }));
+        return;
+    }
     const { data, error } = await sb.from('strategies')
         .select('id,name,category,description,is_public,rules_json,updated_at')
         .eq('user_id', session.user.id)
         .order('updated_at', { ascending: false });
     if (error) {
         select.replaceChildren(new Option('Archivio non disponibile', ''));
+        const list = document.getElementById('savedStrategiesList');
+        if (list) list.replaceChildren(Object.assign(document.createElement('li'), {
+            className: 'placeholder-text',
+            textContent: `Impossibile caricare le strategie: ${error.message}`
+        }));
         const status = document.getElementById('builderLibraryStatus');
         if (status) status.textContent = `Impossibile caricare le strategie: ${error.message}`;
         return;
@@ -2320,7 +2358,41 @@ async function caricaStrategiePersonali() {
     strategiePersonali = data || [];
     select.replaceChildren(new Option(strategiePersonali.length ? 'Seleziona una strategia…' : 'Nessuna strategia salvata', ''));
     strategiePersonali.forEach(strategy => select.add(new Option(`${strategy.name}${strategy.is_public ? ' · pubblica' : ''}`, strategy.id)));
+    const list = document.getElementById('savedStrategiesList');
+    if (list) {
+        list.replaceChildren();
+        if (strategiePersonali.length === 0) {
+            list.append(Object.assign(document.createElement('li'), {
+                className: 'placeholder-text',
+                textContent: 'Nessuna strategia salvata.'
+            }));
+        } else {
+            strategiePersonali.forEach(strategy => {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'strategy-library-item';
+                button.dataset.strategyId = strategy.id;
+                button.textContent = strategy.name;
+                button.setAttribute('aria-pressed', 'false');
+                button.addEventListener('click', () => {
+                    select.value = strategy.id;
+                    aggiornaStrategieSelezionate();
+                    caricaVersioniStrategia();
+                });
+                item.append(button);
+                list.append(item);
+            });
+        }
+    }
     await caricaVersioniStrategia();
+}
+
+function aggiornaStrategieSelezionate() {
+    const selectedId = document.getElementById('savedStrategiesSelect')?.value;
+    document.querySelectorAll('#savedStrategiesList [data-strategy-id]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.strategyId === selectedId));
+    });
 }
 
 async function caricaVersioniStrategia() {

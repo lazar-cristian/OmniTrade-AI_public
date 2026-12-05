@@ -296,6 +296,19 @@
     .capital-movement, .position-entry { margin:16px 0; border:1px solid var(--line); border-radius:var(--radius-m); }
     .capital-movement summary, .position-entry summary { min-height:40px; padding:10px 12px; color:var(--text); cursor:pointer; }
     .capital-movement[open] > div, .position-entry[open] > div { padding:0 12px 12px; }
+    .strategy-stepper { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 0 16px; border-bottom:1px solid var(--line); }
+    .strategy-stepper [data-strategy-step] { display:flex; align-items:center; justify-content:center; gap:8px; min-width:0; min-height:44px; padding:8px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--text-2); font:inherit; font-size:14px; cursor:pointer; }
+    .strategy-stepper [data-strategy-step][aria-current="step"] { border-bottom-color:var(--accent); color:var(--text); }
+    .strategy-stepper [data-strategy-step]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .strategy-step-number { color:var(--text-3); font-variant-numeric:tabular-nums; }
+    .strategy-layout { display:grid; grid-template-columns:minmax(210px,.7fr) minmax(0,2fr); align-items:start; gap:16px; }
+    .strategy-library, .strategy-main { min-width:0; }
+    .strategy-library { padding:16px; }
+    .strategy-library h2 { margin-top:0; }
+    .strategy-library-list { display:flex; flex-direction:column; gap:4px; max-height:280px; margin:0 0 16px; padding:0; overflow:auto; list-style:none; }
+    .strategy-library-item { width:100%; min-height:36px; padding:8px; border:1px solid transparent; border-radius:var(--radius-s); background:transparent; color:var(--text-2); text-align:left; font:inherit; font-size:13px; overflow-wrap:anywhere; cursor:pointer; }
+    .strategy-library-item:hover, .strategy-library-item[aria-pressed="true"] { border-color:var(--line); background:var(--bg-raised); color:var(--text); }
+    .strategy-main > .dashboard-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
     .home-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
     .home-action { width:100%; min-height:80px; padding:14px; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); text-align:left; font:inherit; cursor:pointer; }
     .home-action strong { display:block; margin-bottom:5px; color:var(--accent); }
@@ -316,9 +329,6 @@
     .portfolio-metric .kpi-value { overflow-wrap:anywhere; }
     .source-disclosure { margin:12px 0 0; padding:10px 12px; border-left:3px solid var(--line-strong); color:var(--text-2); font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
     .source-disclosure strong { color:var(--text); }
-    .workflow-strip { display:flex; gap:8px; overflow-x:auto; padding:4px 2px 10px; margin:0 0 14px; scrollbar-width:thin; }
-    .workflow-step { flex:0 0 auto; min-height:40px; padding:8px 12px; border:1px solid var(--line); border-radius:999px; background:rgba(255,255,255,.025); color:var(--text-2); font:inherit; font-size:12px; cursor:pointer; }
-    .workflow-step:hover { border-color:var(--accent); color:var(--accent); }
     .copilot-dialog[hidden] { display:none; }
     .copilot-dialog:not([hidden]) { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); background:rgba(0,0,0,.72); overscroll-behavior:contain; }
     .copilot-panel { width:min(820px,100%); max-height:min(90dvh,900px); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius-l); background:var(--bg-panel); box-shadow:0 8px 24px rgba(0,0,0,.4); }
@@ -617,11 +627,12 @@
         .sidebar-menu { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
         .sidebar .brand { padding-right: 56px; }
         .menu-item { min-height: 44px; }
-        .workspace-tab, .workflow-step, .push-category-option { min-height: 44px; }
+        .workspace-tab, .push-category-option { min-height: 44px; }
         .panel, .card { min-width: 0; padding: 18px; }
         .dashboard-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 14px; }
         .dashboard-grid > *, .toolbar > *, .home-hero > *, .form-row > * { min-width: 0; }
         .kpi-grid, .kpi-grid-6, .glossary-grid { min-width: 0; }
+        .strategy-layout, .strategy-main > .dashboard-grid { grid-template-columns:minmax(0,1fr) !important; }
         .toolbar { align-items: stretch; }
         .diary-actions { flex-direction: column; align-items: stretch; }
         .diary-actions .diary-tabs { width: 100%; }
@@ -1246,19 +1257,17 @@
     <!-- DASHBOARD ANALISI VWAP -->
     <div id="view-dashboard" class="view-content">
         <div class="toolbar">
-            <div><p class="workspace-picker-label">Ricerca quantitativa</p><h1 style="margin:0;">Backtest Lab</h1><p class="placeholder-text" style="margin:5px 0 0;">Asset → timeframe → strategia → sessione → risultati. I risultati sono simulazioni storiche, non previsioni.</p></div>
+            <div><h1 style="margin:0;">Backtest Lab</h1><p class="placeholder-text" style="margin:5px 0 0;">Configura il test e interpreta risultati storici, non previsioni.</p></div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="switchView('dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
+        <nav class="strategy-stepper" aria-label="Fasi della strategia">
+            <button type="button" data-strategy-step="rules" onclick="apriPassoStrategia('rules')"><span class="strategy-step-number">1</span> Regole</button>
+            <button type="button" data-strategy-step="test" aria-current="step" onclick="apriPassoStrategia('test')"><span class="strategy-step-number">2</span> Test</button>
+            <button type="button" data-strategy-step="results" onclick="apriPassoStrategia('results')"><span class="strategy-step-number">3</span> Risultati</button>
         </nav>
         <p class="source-disclosure" data-source-disclosure="yahoo"></p>
         <div class="dashboard-grid">
             <div class="panel">
-                <h2>1 · Configura il test</h2>
+                <h2>Parametri del test</h2>
                 <div class="form-group">
                     <label for="ticker">Asset (ticker Yahoo Finance, es. BTC-USD, AAPL, ^GSPC, EURUSD=X)</label>
                     <input type="text" id="ticker" list="tickerSuggestions" value="BTC-USD" placeholder="Scrivi un ticker qualsiasi…" autocomplete="off" spellcheck="false" autocapitalize="off">
@@ -1291,7 +1300,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="sessionFilter">Filtro Sessione (Session Engine)</label>
+                        <label for="sessionFilter">Sessione</label>
                         <select id="sessionFilter" onchange="toggleCustomBacktestSession()">
                             <option value="ALL" selected>Tutte le Sessioni (24h)</option>
                             <option value="TOKYO">Tokyo (09:00–15:30, Asia/Tokyo)</option>
@@ -1306,7 +1315,7 @@
                         <div class="form-group"><label for="customSessionEnd">Fine sessione</label><input id="customSessionEnd" type="time" value="16:00"></div>
                     </div>
                     <div class="form-group">
-                        <label for="costiOperativi">Costi stimati per lato</label>
+                        <label for="costiOperativi">Costi di esecuzione per lato</label>
                         <select id="costiOperativi">
                             <option value="0.0">Nessun costo</option>
                             <option value="0.05" selected>Commissioni + slippage 0.05%</option>
@@ -1316,11 +1325,11 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="soglia">Soglia VWAP (%) — valore libero</label>
+                        <label for="soglia">Soglia VWAP (%)</label>
                         <input type="number" id="soglia" value="1.5" step="0.1" min="0">
                     </div>
                     <div class="form-group">
-                        <label for="rr">Risk/Reward — valore libero</label>
+                        <label for="rr">Risk/Reward</label>
                         <input type="number" id="rr" value="2.0" step="0.1" min="0.1">
                     </div>
                 </div>
@@ -1333,15 +1342,15 @@
                     <div class="form-group"><label for="backtestHorizon">Orizzonte Monte Carlo (trade)</label><input type="number" id="backtestHorizon" value="250" min="25" max="2000" step="25"></div>
                 </div>
                 <div class="btn-group">
-                    <button class="btn-main" onclick="lanciaAzione('analisi')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> GENERA ANALISI COMPLETA</button>
-                    <button class="btn-sec" onclick="lanciaAzione('backtest')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> AVVIA BACKTEST MATEMATICO</button>
-                    <button class="btn-save" id="btnSalva" onclick="lanciaAzione('salva')" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> ARCHIVIA NEL DIARIO CLOUD</button>
+                    <button class="btn-main" onclick="lanciaAzione('analisi')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Analizza contesto</button>
+                    <button class="btn-sec" onclick="lanciaAzione('backtest')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Esegui backtest</button>
+                    <button class="btn-save" id="btnSalva" onclick="lanciaAzione('salva')" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> Salva nel Journal</button>
                 </div>
                 <p class="placeholder-text" style="margin-top:14px; font-size:12px;">Il backtest usa candele OHLCV storiche Yahoo Finance. Il VWAP è stimato usando (massimo + minimo + chiusura) / 3 per candela, non dati tick; feed e ritardi dipendono dalla fonte, i risultati non garantiscono performance future.</p>
             </div>
 
             <div class="panel" id="sessionAnalysisResults">
-                <h2>Session Analysis · Metriche e risultati</h2>
+                <h2>Risultati e analisi di sessione</h2>
                 <div class="kpi-grid">
                     <div class="kpi-card">
                         <div class="kpi-label">Ultimo Prezzo</div>
@@ -1422,49 +1431,51 @@
     <div id="view-builder" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-flask-conical"></use></svg> Strategy Builder (Visual Rules &amp; AI Generator)</h2>
-                <p class="placeholder-text" style="margin:4px 0 0 0;">Costruisci, clona, testa e valida matematicamente le tue strategie senza scrivere codice.</p>
+                <h1>Strategie</h1>
+                <p class="placeholder-text" style="margin:4px 0 0 0;">Definisci regole, esegui test e confronta i risultati.</p>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="btn-sec" onclick="esportaStrategiaJSON()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-download"></use></svg> Esporta JSON</button>
-                <button class="btn-main" onclick="salvaOAggiornaStrategia()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> Salva Strategia</button>
+                <button class="btn-sec" type="button" onclick="esportaStrategiaJSON()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-download"></use></svg> Esporta</button>
+                <button class="btn-main" type="button" onclick="salvaOAggiornaStrategia()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> Salva strategia</button>
             </div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
+        <nav class="strategy-stepper" aria-label="Fasi della strategia">
+            <button type="button" data-strategy-step="rules" aria-current="step" onclick="apriPassoStrategia('rules')"><span class="strategy-step-number">1</span> Regole</button>
+            <button type="button" data-strategy-step="test" onclick="apriPassoStrategia('test')"><span class="strategy-step-number">2</span> Test</button>
+            <button type="button" data-strategy-step="results" onclick="apriPassoStrategia('results')"><span class="strategy-step-number">3</span> Risultati</button>
         </nav>
 
-        <div class="panel" style="margin-bottom:14px;">
-            <h2>Le mie strategie salvate</h2>
-            <div class="form-row">
-                <div class="form-group"><label for="savedStrategiesSelect">Carica dal tuo archivio</label><select id="savedStrategiesSelect" onchange="caricaVersioniStrategia()"><option value="">Caricamento strategie personali…</option></select></div>
-                <div class="form-group" style="align-self:end;"><button class="btn-sec" type="button" onclick="caricaStrategiaSelezionata()">Carica strategia</button></div>
-            </div>
+        <div class="strategy-layout">
+        <aside class="panel strategy-library" aria-labelledby="savedStrategiesTitle">
+            <h2 id="savedStrategiesTitle">Strategie salvate</h2>
+            <p class="placeholder-text">Seleziona una strategia per caricarla o rivederne una versione.</p>
+            <ul class="strategy-library-list" id="savedStrategiesList" aria-label="Elenco delle strategie salvate">
+                <li class="placeholder-text">Caricamento strategie personali…</li>
+            </ul>
+            <select id="savedStrategiesSelect" hidden onchange="caricaVersioniStrategia(); aggiornaStrategieSelezionate()"><option value="">Caricamento strategie personali…</option></select>
+            <button class="btn-sec" type="button" onclick="caricaStrategiaSelezionata()">Carica strategia</button>
             <div class="form-row">
                 <div class="form-group"><label for="savedStrategyVersionSelect">Cronologia versioni</label><select id="savedStrategyVersionSelect"><option value="">Seleziona prima una strategia</option></select></div>
                 <div class="form-group" style="align-self:end;"><button class="btn-sec" type="button" onclick="caricaVersioneStrategiaSelezionata()">Carica versione selezionata</button></div>
             </div>
             <p class="placeholder-text" id="builderLibraryStatus" style="margin:0;">Ogni salvataggio crea una versione immutabile.</p>
-        </div>
+        </aside>
 
-        <div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="strategy-main">
+        <div class="dashboard-grid">
             <!-- AI GENERATOR -->
             <div class="panel">
-                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bot"></use></svg> AI Strategy Builder (Prompt -> Struttura)</h2>
-                <p class="placeholder-text" style="font-size:12px; margin-bottom:12px;">Descrivi la tua idea di trading in linguaggio naturale. L'AI estrarrà le regole logiche IF/THEN e imposterà il backtest.</p>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bot"></use></svg> Descrivi la strategia</h2>
+                <p class="placeholder-text" style="font-size:12px; margin-bottom:12px;">Genera una bozza di regole IF/THEN da rivedere prima del test.</p>
                 <div class="form-group">
                     <textarea id="aiBuilderPrompt" aria-label="Descrizione della strategia da generare" rows="3" style="width:100%; resize:vertical;" placeholder="Es: Voglio una strategia di Mean Reversion su BTC-USD a 15 minuti. Entra se il prezzo devia del 1.5% dal VWAP con assorbimento volumetrico durante la sessione di Londra…"></textarea>
                 </div>
-                <button class="btn-main" id="btnGeneraStrategiaAI" onclick="generaStrategiaConAI()" style="width:100%;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Genera Strategia Strutturata</button>
+                <button class="btn-sec" id="btnGeneraStrategiaAI" type="button" onclick="generaStrategiaConAI()" style="width:100%;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Genera regole</button>
             </div>
 
             <!-- ANAGRAFICA STRATEGIA -->
             <div class="panel">
-                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg> Parametri Generali Strategia</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg> Dettagli strategia</h2>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="stratNome">Nome Strategia</label>
@@ -1498,7 +1509,7 @@
                 <div class="form-group"><label for="stratDescrizione">Descrizione e note</label><textarea id="stratDescrizione" rows="2" style="width:100%; resize:vertical;" placeholder="Obiettivo, regole e limiti della strategia"></textarea></div>
                 <label id="marketplaceShareOption" class="push-category-option" style="display:inline-flex; margin:0 0 8px; padding:8px 10px;">
                     <input type="checkbox" id="stratPublic">
-                    Condividi pubblicamente nel Marketplace
+                    Condividi nel Marketplace
                 </label>
                 <div class="form-group"><label for="stratChangelog">Nota della prossima versione</label><input id="stratChangelog" type="text" maxlength="240" placeholder="Modifica rispetto alla versione precedente"></div>
             </div>
@@ -1507,14 +1518,14 @@
         <!-- REGOLE IF / THEN (VISUAL BUILDER) -->
         <div class="panel" style="margin-top:20px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-                <h2 style="margin:0; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Logica Esatta: Regole di Ingresso (IF) &amp; Gestione Rischio (THEN)</h2>
+                <h2 style="margin:0; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Regole di ingresso e gestione del rischio</h2>
                 <button class="btn-sec" style="font-size:14px; padding:6px 12px;" onclick="aggiungiCondizioneVisuale()">Aggiungi condizione IF</button>
             </div>
 
             <div id="visualRulesContainer" style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;">
                 <!-- Condizione 1 -->
                 <div class="rule-card" style="background:rgba(255,255,255,0.02); border:1px solid var(--line); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                    <span style="font-weight:600; color:var(--accent); font-size:12px;">IF (Trigger):</span>
+                    <span style="font-weight:600; color:var(--accent); font-size:12px;">Se</span>
                     <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
                         <option value="VWAP_DEV" selected>Deviazione VWAP (%)</option>
                         <option value="VOLUME_TICK">Picco Volume Tick</option>
@@ -1539,7 +1550,7 @@
 
             <!-- REGOLE THEN / USCITA -->
             <div style="background:rgba(0,0,0,0.3); border:1px solid var(--line); border-radius:8px; padding:16px;">
-                <h3 style="margin:0 0 10px 0; font-size:16px; color:var(--text);">Then (azione e gestione posizione)</h3>
+                <h3 style="margin:0 0 10px 0; font-size:16px; color:var(--text);">Allora</h3>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="thenDirezione">Direzione Ingresso</label>
@@ -1564,8 +1575,10 @@
                         </select>
                     </div>
                 </div>
-                <button class="btn-main" onclick="testaStrategiaVisuale()" style="margin-top:10px;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Esegui Backtest Strategia Costruita</button>
+                <button class="btn-sec" type="button" onclick="testaStrategiaVisuale()" style="margin-top:10px;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Esegui backtest</button>
             </div>
+        </div>
+        </div>
         </div>
     </div>
     <!-- DIARIO & TRADER MEMORY -->
@@ -1834,13 +1847,6 @@
                 <button class="btn-sec" type="button" onclick="resetContoDemo()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Reset Saldo ($100,000)</button>
             </div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
-        </nav>
 
         <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom:20px;">
             <div class="kpi-card">
@@ -1999,6 +2005,6 @@
 <div id="toastContainer" role="status" aria-live="polite"></div>
 <button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=ui-v2-phase3-diario-3"></script>
+<script defer src="./auth.js?v=ui-v2-phase3-strategie-2"></script>
 </body>
 </html>

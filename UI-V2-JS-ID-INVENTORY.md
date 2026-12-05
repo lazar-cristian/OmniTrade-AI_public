@@ -32,3 +32,6 @@ The Diario views add tab/panel IDs `diaryTabPositions`, `diaryTabHistory`,
 `diaryTabJournal`, `diaryTabStatistics`, `diaryPanelPositions`, `diaryPanelHistory`,
 `diaryPanelStatistics`, and `diaryDemoBanner`; `positionEntryDetails` contains the
 existing wallet-position inputs without changing their storage or IDs.
+
+The Strategie view adds `savedStrategiesList` for the existing personal strategy
+archive; strategy records and version history continue using the existing Supabase tables.
