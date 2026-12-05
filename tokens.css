@@ -1,0 +1,35 @@
+:root {
+    color-scheme: dark;
+    --bg-base: #14181F;
+    --bg-panel: #1B2029;
+    --bg-raised: #232A35;
+    --line: #2A313D;
+    --line-strong: #3A4352;
+    --text: #E8ECF2;
+    --text-2: #A3ADBB;
+    --text-3: #8691A1;
+    --accent: #6E9BD8;
+    --accent-fill: #3F6EB6;
+    --accent-fill-hover: #4A7CC8;
+    --up: #3DBA7E;
+    --down: #EC6B6B;
+    --warn: #D9A441;
+    --radius-s: 4px;
+    --radius-m: 6px;
+    --radius-l: 10px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --t-fast: 120ms;
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    --up-soft: color-mix(in srgb, var(--up) 12%, transparent);
+    --down-soft: color-mix(in srgb, var(--down) 12%, transparent);
+}
+
+* {
+    font-variant-numeric: tabular-nums;
+}

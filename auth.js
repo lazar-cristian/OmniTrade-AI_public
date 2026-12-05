@@ -59,7 +59,7 @@
         if (window.omniTradeWorkspaceLoaded) return Promise.resolve();
         if (workspaceScriptPromise) return workspaceScriptPromise;
         const script = document.createElement('script');
-        script.src = new URL('./app.js?v=20261205.1', document.baseURI).href;
+        script.src = new URL('./app.js?v=ui-v2-phase1-2', document.baseURI).href;
         workspaceScriptPromise = new Promise((resolve, reject) => {
             script.addEventListener('load', () => {
                 if (!window.omniTradeWorkspaceLoaded) {
@@ -144,7 +144,7 @@
         const visible = input.type === 'text';
         if (button) {
             const icon = button.querySelector('[aria-hidden="true"]');
-            if (icon) icon.textContent = visible ? '🙈' : '👁';
+            if (icon) icon.innerHTML = window.omniTradeIcon(visible ? 'eye-off' : 'eye', 16);
             button.setAttribute('aria-label', visible ? 'Nascondi password' : 'Mostra password');
             button.setAttribute('aria-pressed', String(visible));
         }
@@ -173,7 +173,7 @@
             if (authMode === 'login') {
                 const { data, error } = await client.auth.signInWithPassword({ email, password });
                 if (error) throw error;
-                impostaMessaggioAuth('✓ Accesso effettuato!', 'ok');
+                impostaMessaggioAuth('Accesso effettuato.', 'ok');
                 if (data.session) await caricaWorkspace();
             } else {
                 const experienceLevel = document.getElementById('authExperienceLevel')?.value || 'beginner';
@@ -187,7 +187,7 @@
                 });
                 if (error) throw error;
                 if (data.session) {
-                    impostaMessaggioAuth('✓ Account creato con successo!', 'ok');
+                    impostaMessaggioAuth('Account creato con successo.', 'ok');
                     await caricaWorkspace();
                 } else {
                     impostaMessaggioAuth('Registrazione avvenuta! Controlla la tua email per confermare l\'account (anche nello spam).', 'ok');
