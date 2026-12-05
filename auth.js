@@ -48,7 +48,7 @@
     function traduciErroreAuth(message) {
         if (/already registered|already exists/i.test(message)) return 'Questa email è già registrata: prova ad accedere invece.';
         if (/invalid login credentials/i.test(message)) return 'Email o password errati.';
-        if (/password should be at least/i.test(message)) return 'La password deve avere almeno 6 caratteri.';
+        if (/password should be at least/i.test(message)) return 'La password deve avere almeno 8 caratteri.';
         if (/anonymous sign/i.test(message)) return 'Sessioni anonime disabilitate — usa Accedi/Registrati con email e password.';
         if (/email not confirmed/i.test(message)) return 'Devi prima confermare la tua email: controlla la posta (anche lo spam).';
         if (/rate limit/i.test(message)) return 'Troppi tentativi, riprova tra qualche minuto.';
@@ -59,7 +59,7 @@
         if (window.omniTradeWorkspaceLoaded) return Promise.resolve();
         if (workspaceScriptPromise) return workspaceScriptPromise;
         const script = document.createElement('script');
-        script.src = new URL('./app.js?v=api-key-fix-1', document.baseURI).href;
+        script.src = new URL('./app.js?v=20261205.1', document.baseURI).href;
         workspaceScriptPromise = new Promise((resolve, reject) => {
             script.addEventListener('load', () => {
                 if (!window.omniTradeWorkspaceLoaded) {
@@ -116,7 +116,12 @@
     window.mostraTabAuth = (tab, element) => {
         if (!['login', 'registrati'].includes(tab) || !element) return;
         authMode = tab;
-        document.querySelectorAll('.auth-tab-btn').forEach(button => button.classList.remove('active'));
+        document.querySelectorAll('.auth-tab-btn').forEach(button => {
+            const selected = button === element;
+            button.classList.toggle('active', selected);
+            button.setAttribute('aria-selected', String(selected));
+            button.tabIndex = selected ? 0 : -1;
+        });
         element.classList.add('active');
         const buttonText = document.getElementById('authBtnText');
         if (buttonText) buttonText.textContent = tab === 'login' ? 'Accedi al Workspace' : 'Crea Account';
@@ -136,15 +141,26 @@
         const button = document.getElementById('togglePwBtn');
         if (!input) return;
         input.type = input.type === 'password' ? 'text' : 'password';
-        if (button) button.textContent = input.type === 'password' ? '👁' : '🙈';
+        const visible = input.type === 'text';
+        if (button) {
+            const icon = button.querySelector('[aria-hidden="true"]');
+            if (icon) icon.textContent = visible ? '🙈' : '👁';
+            button.setAttribute('aria-label', visible ? 'Nascondi password' : 'Mostra password');
+            button.setAttribute('aria-pressed', String(visible));
+        }
     };
 
-    window.eseguiAuth = async () => {
+    window.eseguiAuth = async event => {
+        event?.preventDefault();
         const email = document.getElementById('authEmail').value.trim();
         const password = document.getElementById('authPassword').value;
         const button = document.getElementById('authSubmitBtn');
         if (!email || !password) {
             impostaMessaggioAuth('Inserisci email e password.', 'error');
+            return;
+        }
+        if (password.length < 8) {
+            impostaMessaggioAuth('La password deve avere almeno 8 caratteri.', 'error');
             return;
         }
         if (button) {
@@ -202,4 +218,18 @@
             impostaMessaggioAuth(traduciErroreAuth(error.message), 'error');
         }
     };
+
+    document.getElementById('authTabs')?.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const tabs = Array.from(document.querySelectorAll('#authTabs [role="tab"]'));
+        const currentIndex = tabs.indexOf(document.activeElement);
+        const nextIndex = event.key === 'Home' ? 0
+            : event.key === 'End' ? tabs.length - 1
+                : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        const nextTab = tabs[nextIndex];
+        if (!nextTab) return;
+        event.preventDefault();
+        nextTab.focus();
+        window.mostraTabAuth(nextTab.id === 'tabRegistrati' ? 'registrati' : 'login', nextTab);
+    });
 })();
