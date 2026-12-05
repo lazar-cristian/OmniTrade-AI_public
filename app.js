@@ -1,6 +1,22 @@
 /* ============ CONFIG SUPABASE ============ */
 const { url: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY } = window.omniTradeSupabaseConfig;
 const sb = window.omniTradeSupabase;
+const FEATURES = Object.freeze({ flowScore: false, marketplace: false, integrations: false });
+window.omniTradeFeatures = FEATURES;
+const AREA_BY_VIEW = Object.freeze({
+    dashboardHome: 'oggi',
+    regime: 'oggi',
+    'market-analysis': 'mercato',
+    volumetrica: 'mercato',
+    news: 'mercato',
+    builder: 'strategie',
+    dashboard: 'strategie',
+    portafoglio: 'diario',
+    diario: 'diario',
+    papertrading: 'diario',
+    account: 'account',
+    integrations: 'account'
+});
 const UI_COLORS = Object.freeze({
     accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
     text: getComputedStyle(document.documentElement).getPropertyValue('--text').trim(),
@@ -12,6 +28,8 @@ const UI_COLORS = Object.freeze({
 });
 
 let chartJsPromise = null;
+let marketBarInterval = null;
+const compactMarketBarQuery = window.matchMedia('(max-width: 420px)');
 function configuraChartJs() {
     Chart.defaults.font.family = getComputedStyle(document.documentElement).getPropertyValue('--font').trim();
     Chart.defaults.color = UI_COLORS.text3;
@@ -584,7 +602,23 @@ function apriSessionAnalysis(element = null) {
     }, 150);
 }
 
+function applicaFeatureFlags() {
+    const targets = {
+        flowScore: ['flowScorePanel'],
+        marketplace: ['navMarketplace', 'view-marketplace', 'marketplaceShareOption'],
+        integrations: ['navIntegrations', 'view-integrations']
+    };
+    Object.entries(targets).forEach(([feature, ids]) => {
+        ids.forEach(id => {
+            const element = document.getElementById(id);
+            if (element) element.hidden = !FEATURES[feature];
+        });
+    });
+}
+
 function switchView(viewId, element) {
+    if ((viewId === 'marketplace' && !FEATURES.marketplace)
+        || (viewId === 'integrations' && !FEATURES.integrations)) return;
     const view = document.getElementById('view-' + viewId);
     if (!view) return;
     if (!element) {
@@ -620,6 +654,15 @@ function switchView(viewId, element) {
         if (active) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
     });
+    const activeArea = AREA_BY_VIEW[viewId];
+    if (activeArea) {
+        document.querySelectorAll('[data-area]').forEach(item => {
+            const active = item.dataset.area === activeArea;
+            item.classList.toggle('active', active);
+            if (active) item.setAttribute('aria-current', 'page');
+            else item.removeAttribute('aria-current');
+        });
+    }
     view.classList.add('active');
     if (viewId === 'diario') { inizializzaModuloDiario(); caricaDiario(); }
     if (viewId === 'regime') calcolaMarketRegime();
@@ -640,8 +683,8 @@ function switchView(viewId, element) {
             .then(() => generaBriefingGiornaliero());
     }
     if (viewId === 'market-analysis') {
-        Promise.allSettled([calcolaMarketRegime(true)])
-            .then(() => aggiornaFlowScore({ refreshOrderBook: true }));
+        calcolaMarketRegime(true);
+        if (FEATURES.flowScore) aggiornaFlowScore({ refreshOrderBook: true });
     }
     if (window.innerWidth <= 768) toggleSidebar(false);
 }
@@ -2475,6 +2518,102 @@ Formato JSON atteso:
 }
 
 /* ============ FASE 3: MARKET REGIME ENGINE ============ */
+function aggiornaMarketBar(snapshot) {
+    if (!snapshot) return;
+    const formatNumber = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 });
+    const compactMarketBar = compactMarketBarQuery.matches;
+    const formatIndex = new Intl.NumberFormat('it-IT', {
+        maximumFractionDigits: compactMarketBar ? 0 : 1
+    });
+    const formatBtc = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 });
+    const formatPercent = value => {
+        const digits = Math.abs(value) >= 10 ? 0 : 1;
+        return `${new Intl.NumberFormat('it-IT', {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits
+        }).format(Math.abs(value))}%`;
+    };
+    const formatBasisPoints = value => new Intl.NumberFormat('it-IT', {
+        maximumFractionDigits: 0
+    }).format(Math.abs(value));
+    const setValue = (id, value, formatter = value => formatNumber.format(value)) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = Number.isFinite(value) ? formatter(value) : '—';
+    };
+    const setChange = (id, value, formatter, accessibleFormatter = formatter) => {
+        const element = document.getElementById(id);
+        if (!element) return;
+        const direction = !Number.isFinite(value) || value === 0 ? 'flat' : value > 0 ? 'up' : 'down';
+        element.dataset.direction = direction;
+        element.replaceChildren();
+        if (!Number.isFinite(value)) {
+            element.removeAttribute('aria-label');
+            element.textContent = '—';
+            return;
+        }
+        const accessibleDirection = direction === 'up' ? 'In aumento'
+            : direction === 'down' ? 'In calo' : 'Stabile';
+        element.setAttribute('aria-label', `${accessibleDirection}: ${accessibleFormatter(Math.abs(value))}`);
+        if (direction !== 'flat') {
+            const arrow = document.createElement('span');
+            arrow.className = 'market-bar-direction';
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.textContent = direction === 'up' ? '▲' : '▼';
+            element.append(arrow);
+        }
+        element.append(document.createTextNode(formatter(Math.abs(value))));
+    };
+
+    const regime = document.getElementById('marketBarRegime');
+    if (regime) {
+        regime.textContent = snapshot.score;
+    }
+    const regimeStatus = document.getElementById('marketBarRegimeStatus');
+    if (regimeStatus) {
+        regimeStatus.textContent = snapshot.label;
+        regimeStatus.style.color = snapshot.color;
+    }
+    setValue('marketBarVix', snapshot.vix, value => formatIndex.format(value));
+    setChange('marketBarVixChange', snapshot.vixChange, formatPercent);
+    setValue('marketBarDxy', snapshot.dxy, value => formatIndex.format(value));
+    setChange('marketBarDxyChange', snapshot.dxyChange, formatPercent);
+    setValue('marketBarYield', snapshot.yieldPercent, value =>
+        `${(compactMarketBar
+            ? new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 })
+            : formatNumber).format(value)}%`);
+    setChange('marketBarYieldChange', snapshot.yieldChangeBps, formatBasisPoints,
+        value => `${formatBasisPoints(value)} basis points`);
+    setValue('marketBarBtc', snapshot.btc, value => `$${formatBtc.format(value / 1000)}k`);
+    setChange('marketBarBtcChange', snapshot.btcChange, formatPercent);
+    const time = document.getElementById('marketBarTime');
+    if (time) {
+        const updatedAt = new Date(snapshot.fetchedAt);
+        time.dateTime = updatedAt.toISOString();
+        time.textContent = new Intl.DateTimeFormat('it-IT', {
+            timeZone: 'Europe/Rome',
+            hour: '2-digit',
+            minute: '2-digit'
+        }).format(updatedAt);
+    }
+}
+
+function aggiornaPollingMarketBar() {
+    if (document.visibilityState === 'hidden') {
+        if (marketBarInterval) clearInterval(marketBarInterval);
+        marketBarInterval = null;
+        return;
+    }
+    if (marketBarInterval) return;
+    if (window.omnitradeMarketBarSnapshot) calcolaMarketRegime(true);
+    marketBarInterval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') calcolaMarketRegime(true);
+    }, 60000);
+}
+
+compactMarketBarQuery.addEventListener('change', () => {
+    aggiornaMarketBar(window.omnitradeMarketBarSnapshot);
+});
+
 async function calcolaMarketRegime(quiet = false) {
     const banner = document.getElementById('marketRegimeBanner');
     const elTitolo = document.getElementById('regimeTitolo');
@@ -2519,8 +2658,8 @@ async function calcolaMarketRegime(quiet = false) {
         const sp500Change = values.sp500 ? percentChange(values.sp500) : null;
         const dxyChange = values.dxy ? percentChange(values.dxy) : null;
         const btcChange = values.btc ? percentChange(values.btc) : null;
-        const yieldPercent = values.yield ? values.yield.current / 10 : null;
-        const yieldChangeBps = values.yield ? (values.yield.current - values.yield.previous) * 10 : null;
+        const yieldPercent = values.yield ? values.yield.current : null;
+        const yieldChangeBps = values.yield ? (values.yield.current - values.yield.previous) * 100 : null;
         const components = [
             values.sp500 ? clamp(50 + (sp500Change / 2.5) * 50) : null,
             values.dxy ? clamp(50 - (dxyChange / 1) * 50) : null,
@@ -2532,7 +2671,11 @@ async function calcolaMarketRegime(quiet = false) {
         const regime = score >= 60 ? { label: 'Risk on', color: 'var(--accent)' }
             : score <= 40 ? { label: 'Risk off', color: 'var(--down)' }
                 : { label: 'Neutrale', color: UI_COLORS.warn };
-        const updatedAt = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        const updatedAt = new Intl.DateTimeFormat('it-IT', {
+            timeZone: 'Europe/Rome',
+            hour: '2-digit',
+            minute: '2-digit'
+        }).format(new Date());
         const changeLabel = value => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
 
         if (elVix) elVix.textContent = values.vix ? values.vix.current.toFixed(2) : '—';
@@ -2551,7 +2694,7 @@ async function calcolaMarketRegime(quiet = false) {
             elTitolo.textContent = regime.label;
             elTitolo.style.color = regime.color;
         }
-        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk Off ≤40, Neutral 41–59, Risk On ≥60. Aggiornato alle ${updatedAt}.`;
+        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Aggiornato alle ${updatedAt}.`;
         if (banner) banner.style.borderLeftColor = regime.color;
         const homeScore = document.getElementById('homeRegimeScore');
         const homeTitle = document.getElementById('homeRegimeTitle');
@@ -2562,6 +2705,22 @@ async function calcolaMarketRegime(quiet = false) {
             homeTitle.style.color = regime.color;
         }
         if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · aggiornato alle ${updatedAt}.`;
+        const marketBarSnapshot = {
+            score,
+            label: regime.label,
+            color: regime.color,
+            vix: values.vix?.current ?? null,
+            vixChange: values.vix ? percentChange(values.vix) : null,
+            dxy: values.dxy?.current ?? null,
+            dxyChange,
+            yieldPercent,
+            yieldChangeBps,
+            btc: values.btc?.current ?? null,
+            btcChange,
+            fetchedAt: Date.now()
+        };
+        window.omnitradeMarketBarSnapshot = marketBarSnapshot;
+        aggiornaMarketBar(marketBarSnapshot);
         window.omnitradeRegimeSnapshot = {
             label: regime.label,
             score,
@@ -3890,6 +4049,7 @@ async function aggiornaOrderBook(tickerInput, { polling = true } = {}) {
 
 let flowScoreRequestSequence = 0;
 async function aggiornaFlowScore({ refreshOrderBook = false } = {}) {
+    if (!FEATURES.flowScore) return;
     const output = document.getElementById('flowScoreOutput');
     if (!output) return;
     const requestId = ++flowScoreRequestSequence;
@@ -4788,11 +4948,12 @@ function avviaApp() {
     // Le chiavi devono risiedere SOLO nei segreti Supabase (server-side).
     ['ai_provider', 'ai_custom_key', 'ai_custom_model'].forEach(k => localStorage.removeItem(k));
 
+    applicaFeatureFlags();
     aggiornaDisclosureFonti();
     aggiornaFocusGiornaliero();
     setWorkspace('dashboard');
-    initParticles();
-    caricaTickerTapeGlobale();
+    document.addEventListener('visibilitychange', aggiornaPollingMarketBar);
+    aggiornaPollingMarketBar();
     caricaImpostazioniNotifiche();
     registraServiceWorkerPush().catch(error => console.error('[Service Worker] Registrazione fallita:', error));
     controllaStatoPushNotifiche();

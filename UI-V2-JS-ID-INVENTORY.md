@@ -15,3 +15,12 @@ The view wrappers are resolved dynamically as `view-${viewId}` by `switchView`.
 Baseline view IDs: `dashboardHome`, `portafoglio`, `market-analysis`, `volumetrica`,
 `news`, `dashboard`, `builder`, `diario`, `regime`, `marketplace`, `papertrading`,
 `integrations`, `glossario`, and `account`.
+
+Phase 2 adds market-bar and feature-control IDs without changing the baseline IDs:
+`marketBar`, `marketBarRegime`, `marketBarVix`, `marketBarVixChange`,
+`marketBarDxy`, `marketBarDxyChange`, `marketBarYield`, `marketBarYieldChange`,
+`marketBarBtc`, `marketBarBtcChange`, `marketBarTime`, `marketBarRegimeStatus`,
+`flowScorePanel`, `navMarketplace`, `navIntegrations`, and `marketplaceShareOption`.
+
+Hidden features remain reversible in `FEATURES` in `app.js`:
+`flowScore: false`, `marketplace: false`, and `integrations: false`.
