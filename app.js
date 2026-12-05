@@ -1,10 +1,47 @@
 /* ============ CONFIG SUPABASE ============ */
 const { url: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY } = window.omniTradeSupabaseConfig;
 const sb = window.omniTradeSupabase;
+const FEATURES = Object.freeze({ flowScore: false, marketplace: false, integrations: false });
+window.omniTradeFeatures = FEATURES;
+const AREA_BY_VIEW = Object.freeze({
+    dashboardHome: 'oggi',
+    regime: 'oggi',
+    'market-analysis': 'mercato',
+    volumetrica: 'mercato',
+    news: 'mercato',
+    builder: 'strategie',
+    dashboard: 'strategie',
+    portafoglio: 'diario',
+    diario: 'diario',
+    papertrading: 'diario',
+    account: 'account',
+    integrations: 'account'
+});
+const UI_COLORS = Object.freeze({
+    accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+    text: getComputedStyle(document.documentElement).getPropertyValue('--text').trim(),
+    text2: getComputedStyle(document.documentElement).getPropertyValue('--text-2').trim(),
+    text3: getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim(),
+    up: getComputedStyle(document.documentElement).getPropertyValue('--up').trim(),
+    down: getComputedStyle(document.documentElement).getPropertyValue('--down').trim(),
+    warn: getComputedStyle(document.documentElement).getPropertyValue('--warn').trim()
+});
 
 let chartJsPromise = null;
+let marketBarInterval = null;
+const compactMarketBarQuery = window.matchMedia('(max-width: 420px)');
+function configuraChartJs() {
+    Chart.defaults.font.family = getComputedStyle(document.documentElement).getPropertyValue('--font').trim();
+    Chart.defaults.color = UI_COLORS.text3;
+    Chart.defaults.animation = false;
+    Chart.defaults.elements.point.radius = 0;
+}
+
 function caricaChartJs() {
-    if (typeof Chart !== 'undefined') return Promise.resolve();
+    if (typeof Chart !== 'undefined') {
+        configuraChartJs();
+        return Promise.resolve();
+    }
     if (chartJsPromise) return chartJsPromise;
     const script = document.createElement('script');
     script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js';
@@ -16,6 +53,7 @@ function caricaChartJs() {
                 reject(new Error('Chart.js è stato caricato senza inizializzare la libreria.'));
                 return;
             }
+            configuraChartJs();
             resolve();
         }, { once: true });
         script.addEventListener('error', () => reject(new Error('Impossibile caricare Chart.js.')), { once: true });
@@ -120,7 +158,7 @@ function togglePasswordVisibility() {
     const visible = input.type === 'text';
     if (btn) {
         const icon = btn.querySelector('[aria-hidden="true"]');
-        if (icon) icon.textContent = visible ? '🙈' : '👁';
+        if (icon) icon.innerHTML = window.omniTradeIcon(visible ? 'eye-off' : 'eye', 16);
         btn.setAttribute('aria-label', visible ? 'Nascondi password' : 'Mostra password');
         btn.setAttribute('aria-pressed', String(visible));
     }
@@ -165,7 +203,7 @@ async function eseguiAuth(event) {
         if (modalitaAuth === 'login') {
             const { error } = await sb.auth.signInWithPassword({ email, password });
             if (error) throw error;
-            impostaMessaggioAuth('✓ Accesso effettuato!', 'ok');
+            impostaMessaggioAuth('Accesso effettuato.', 'ok');
         } else {
             const experienceLevel = document.getElementById('authExperienceLevel')?.value || 'beginner';
             const { data, error } = await sb.auth.signUp({
@@ -178,7 +216,7 @@ async function eseguiAuth(event) {
             });
             if (error) throw error;
             if (data.session) {
-                impostaMessaggioAuth('✓ Account creato con successo!', 'ok');
+                impostaMessaggioAuth('Account creato con successo.', 'ok');
             } else {
                 impostaMessaggioAuth('Registrazione avvenuta! Controlla la tua email per confermare l\'account (anche nello spam).', 'ok');
             }
@@ -428,9 +466,9 @@ function initParticles() {
 
         ctx.clearRect(0, 0, w, h);
         punti.forEach(p => { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > w) p.vx *= -1; if (p.y < 0 || p.y > h) p.vy *= -1; });
-        ctx.fillStyle = 'rgba(0,255,163,0.4)';
+        ctx.fillStyle = 'rgba(110,155,216,0.4)';
         punti.forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2); ctx.fill(); });
-        ctx.strokeStyle = 'rgba(0,255,163,0.06)';
+        ctx.strokeStyle = 'rgba(110,155,216,0.06)';
         for (let i = 0; i < punti.length; i++) {
             for (let j = i + 1; j < punti.length; j++) {
                 const dx = punti[i].x - punti[j].x, dy = punti[i].y - punti[j].y;
@@ -516,6 +554,8 @@ function aggiornaFocusGiornaliero(persist = false) {
             <strong>${escapeHtml(action.title)}</strong>${escapeHtml(action.detail)}
         </button>`).join('');
     const level = localStorage.getItem('omnitrade_experience_level') || 'advanced';
+    const nextSteps = document.getElementById('homeNextSteps');
+    if (nextSteps) nextSteps.hidden = level !== 'beginner';
     const hints = {
         beginner: 'Suggerimento: procedi per piccoli passi e verifica sempre le fonti. Tutte le funzioni restano disponibili.',
         intermediate: 'Suggerimento: registra le ipotesi e confrontale con i dati. Tutte le funzioni restano disponibili.',
@@ -523,6 +563,18 @@ function aggiornaFocusGiornaliero(persist = false) {
     };
     const hint = document.getElementById('homeFocusProfileHint');
     if (hint) hint.textContent = hints[level] || hints.advanced;
+}
+
+function aggiornaTitoloOggi() {
+    const heading = document.getElementById('todayHeading');
+    if (!heading) return;
+    const date = new Intl.DateTimeFormat('it-IT', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'Europe/Rome'
+    }).format(new Date());
+    heading.textContent = `Oggi ${date}`;
 }
 
 function aggiornaNavigazioneWorkspace(workspaceId) {
@@ -558,13 +610,52 @@ function apriSessionAnalysis(element = null) {
         .find(item => item.dataset.workspaces.split(/\s+/).includes('backtest') && item.textContent.includes('Session Analysis'));
     if (sessionMenuItem) switchView('dashboard', sessionMenuItem);
     else setWorkspace('backtest', 'dashboard');
+    aggiornaStepperStrategie('results');
     window.setTimeout(() => {
         const target = document.getElementById('sessionAnalysisResults') || document.getElementById('outputConsole');
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target?.scrollIntoView({ block: 'start' });
     }, 150);
 }
 
+function aggiornaStepperStrategie(passo) {
+    if (!['rules', 'test', 'results'].includes(passo)) return;
+    document.querySelectorAll('[data-strategy-step]').forEach(button => {
+        if (button.dataset.strategyStep === passo) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+    });
+}
+
+function apriPassoStrategia(passo) {
+    switch (passo) {
+        case 'rules':
+            apriWorkspace('backtest', 'builder');
+            break;
+        case 'test':
+            apriWorkspace('backtest', 'dashboard');
+            break;
+        case 'results':
+            apriSessionAnalysis();
+            break;
+    }
+}
+
+function applicaFeatureFlags() {
+    const targets = {
+        flowScore: ['flowScorePanel'],
+        marketplace: ['navMarketplace', 'view-marketplace', 'marketplaceShareOption'],
+        integrations: ['navIntegrations', 'view-integrations']
+    };
+    Object.entries(targets).forEach(([feature, ids]) => {
+        ids.forEach(id => {
+            const element = document.getElementById(id);
+            if (element) element.hidden = !FEATURES[feature];
+        });
+    });
+}
+
 function switchView(viewId, element) {
+    if ((viewId === 'marketplace' && !FEATURES.marketplace)
+        || (viewId === 'integrations' && !FEATURES.integrations)) return;
     const view = document.getElementById('view-' + viewId);
     if (!view) return;
     if (!element) {
@@ -600,7 +691,21 @@ function switchView(viewId, element) {
         if (active) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
     });
+    const activeArea = AREA_BY_VIEW[viewId];
+    if (activeArea) {
+        document.querySelectorAll('[data-area]').forEach(item => {
+            const active = item.dataset.area === activeArea;
+            item.classList.toggle('active', active);
+            if (active) item.setAttribute('aria-current', 'page');
+            else item.removeAttribute('aria-current');
+        });
+    }
     view.classList.add('active');
+    if (viewId === 'builder') aggiornaStepperStrategie('rules');
+    if (viewId === 'dashboard') aggiornaStepperStrategie('test');
+    if (viewId === 'diario') schedaDiarioCorrente = 'journal';
+    if (viewId === 'portafoglio') schedaDiarioCorrente = 'positions';
+    if (viewId === 'portafoglio' || viewId === 'diario') aggiornaSchedeDiario();
     if (viewId === 'diario') { inizializzaModuloDiario(); caricaDiario(); }
     if (viewId === 'regime') calcolaMarketRegime();
     if (viewId === 'builder') inizializzaBuilderView();
@@ -620,8 +725,8 @@ function switchView(viewId, element) {
             .then(() => generaBriefingGiornaliero());
     }
     if (viewId === 'market-analysis') {
-        Promise.allSettled([calcolaMarketRegime(true)])
-            .then(() => aggiornaFlowScore({ refreshOrderBook: true }));
+        calcolaMarketRegime(true);
+        if (FEATURES.flowScore) aggiornaFlowScore({ refreshOrderBook: true });
     }
     if (window.innerWidth <= 768) toggleSidebar(false);
 }
@@ -971,7 +1076,7 @@ function renderVwapChart(id, type, labels, datasets, yTickFormatter) {
         animation: false,
         interaction: { intersect: false, mode: 'index' },
         plugins: {
-            legend: { labels: { color: '#929aa5' } },
+            legend: { position: 'top', align: 'start', labels: { color: UI_COLORS.text3 } },
             tooltip: {
                 callbacks: {
                     label: context => `${context.dataset.label}: ${context.parsed.y == null ? 'N/D' : formattaNumeroMercato(context.parsed.y)}`
@@ -979,10 +1084,10 @@ function renderVwapChart(id, type, labels, datasets, yTickFormatter) {
             }
         },
         scales: {
-            x: { ticks: { color: '#929aa5', maxTicksLimit: 8, maxRotation: 0 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+            x: { ticks: { color: UI_COLORS.text3, maxTicksLimit: 6, maxRotation: 0 }, grid: { color: 'rgba(163,173,187,0.12)' } },
             y: {
-                ticks: { color: '#929aa5', callback: yTickFormatter || (value => formattaNumeroMercato(value)) },
-                grid: { color: 'rgba(255,255,255,0.06)' }
+                ticks: { color: UI_COLORS.text3, callback: yTickFormatter || (value => formattaNumeroMercato(value)) },
+                grid: { color: 'rgba(163,173,187,0.12)' }
             }
         }
     };
@@ -1031,13 +1136,13 @@ function renderVwapMarketData(series) {
     vwapCurrentSeries = series;
     const labels = candles.map(candle => formattaOraMercato(candle.time, meta.timezone));
     renderVwapChart('vwapPriceChart', 'line', labels, [
-        { label: 'Prezzo close', data: candles.map(candle => candle.close), borderColor: '#00d2ff', backgroundColor: 'rgba(0,210,255,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.15 },
-        { label: ['5d', '1wk', '1mo', '3mo'].includes(timeframe) ? 'VWAP cumulativo stimato (HLC3)' : 'VWAP di sessione stimato (HLC3)', data: candles.map(candle => candle.vwap), borderColor: '#00ffa3', borderWidth: 2, pointRadius: 0, tension: 0.1, spanGaps: false }
+        { label: 'Prezzo close', data: candles.map(candle => candle.close), borderColor: UI_COLORS.text, backgroundColor: 'rgba(232,236,242,0.08)', borderWidth: 1.5, pointRadius: 0, tension: 0 },
+        { label: ['5d', '1wk', '1mo', '3mo'].includes(timeframe) ? 'VWAP cumulativo stimato (HLC3)' : 'VWAP di sessione stimato (HLC3)', data: candles.map(candle => candle.vwap), borderColor: UI_COLORS.warn, borderWidth: 1.5, pointRadius: 0, tension: 0, spanGaps: false }
     ]);
     renderVwapChart('vwapVolumeChart', 'bar', labels, [{
         label: 'Volume',
         data: candles.map(candle => candle.volume || null),
-        backgroundColor: candles.map(candle => candle.close >= candle.open ? 'rgba(0,255,163,0.55)' : 'rgba(255,77,77,0.55)'),
+        backgroundColor: 'rgba(134,145,161,0.4)',
         borderWidth: 0
     }], value => Number(value).toLocaleString('it-IT', { notation: 'compact', maximumFractionDigits: 1 }));
 
@@ -1054,10 +1159,10 @@ function renderVwapMarketData(series) {
     if (last.vwap != null && Number.isFinite(last.vwap)) {
         const deviation = ((last.close - last.vwap) / last.vwap) * 100;
         deviationElement.innerText = `${deviation >= 0 ? '+' : ''}${deviation.toFixed(2)}%`;
-        deviationElement.style.color = deviation < 0 ? '#ff4d4d' : '#00ffa3';
+        deviationElement.style.color = deviation < 0 ? UI_COLORS.down : UI_COLORS.up;
     } else {
         deviationElement.innerText = 'N/D';
-        deviationElement.style.color = 'var(--text-muted)';
+        deviationElement.style.color = 'var(--text-2)';
     }
     document.getElementById('kpiVolume').innerText = last.volume > 0
         ? last.volume.toLocaleString('it-IT', { notation: 'compact', maximumFractionDigits: 2 })
@@ -1343,14 +1448,14 @@ function renderGraficiBacktest(series, backtest) {
     renderVwapChart('vwapEquityChart', 'line', labels, [{
         label: 'Equity cumulata (R)',
         data: backtest.curva.map(point => point.equityR),
-        borderColor: '#00ffa3', backgroundColor: 'rgba(0,255,163,0.10)',
-        fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15
+        borderColor: UI_COLORS.accent, backgroundColor: 'rgba(110,155,216,0.12)',
+        fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0
     }]);
     renderVwapChart('vwapDrawdownChart', 'line', labels, [{
         label: 'Drawdown (R)',
         data: backtest.curva.map(point => point.drawdownR),
-        borderColor: '#ff4d4d', backgroundColor: 'rgba(255,77,77,0.10)',
-        fill: true, borderWidth: 2, pointRadius: 0, tension: 0.1
+        borderColor: UI_COLORS.down, backgroundColor: 'rgba(236,107,107,0.2)',
+        fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0
     }]);
 }
 
@@ -1424,10 +1529,11 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         ? `<p class="placeholder-text">Ore migliori: ${hourly.slice(0, 3).map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}<br>Ore peggiori: ${hourly.slice(-3).reverse().map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}. Fuso: ${escapeHtml(series.meta.timezone)}; minimo 2 trade per ora.</p>`
         : '<p class="placeholder-text">Campione insufficiente per confrontare le ore (servono almeno due trade per ora).</p>';
 
+    aggiornaStepperStrategie('results');
     consoleBox.innerHTML = `
         <div class="report-section">
             <div class="report-title">Backtest VWAP su candele storiche</div>
-            <div class="report-item" style="border-left-color:#00d2ff;">
+            <div class="report-item" style="border-left-color:${UI_COLORS.accent};">
                 Fonte: Yahoo Finance · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi: ${commissione}% per lato.
             </div>
             ${tradeCount ? `
@@ -1468,7 +1574,7 @@ async function lanciaAzione(tipo) {
         } catch (e) {
             consoleBox.innerHTML = `
                 <div class="report-section">
-                    <div class="report-title">❌ RECUPERO DATI FALLITO</div>
+                    <div class="report-title">Recupero dati non riuscito</div>
                     <div class="report-item danger">
                         Non è stato possibile recuperare dati OHLCV per <strong>${escapeHtml(ticker)}</strong>.
                         Dettaglio: <code>${escapeHtml(e.message)}</code>
@@ -1494,8 +1600,8 @@ async function lanciaAzione(tipo) {
 
         consoleBox.innerHTML = `
             <div class="report-section">
-                <div class="report-title">📊 LETTURA TECNICA VWAP</div>
-                <div class="report-item" style="border-left-color:#474d57;"><strong>Fonte dati:</strong> ${escapeHtml(fonte)}</div>
+                <div class="report-title">Analisi tecnica VWAP</div>
+                <div class="report-item" style="border-left-color:var(--line-strong);"><strong>Fonte dati:</strong> ${escapeHtml(fonte)}</div>
                 <div class="report-item ${Math.abs(deviazione) > soglia ? 'danger' : ''}">
                     <strong>Estensione:</strong> Il prezzo di ${escapeHtml(ticker)} si trova ${direzione} il VWAP del timeframe [${escapeHtml(tf)}].
                     Deviazione ${deviazione.toFixed(2)}%; ${Math.abs(deviazione) > soglia ? 'supera la soglia configurata' : 'resta entro la soglia configurata'} (${soglia}%).
@@ -1517,8 +1623,8 @@ async function lanciaAzione(tipo) {
             const idEsame = 'esame-' + Date.now();
             consoleBox.innerHTML += `
                 <div class="report-section" id="${idEsame}">
-                    <div class="report-title">🧠 ESAME DI COSCIENZA DELL'AI (ANALISI DIALOGICA)</div>
-                    <div class="report-item" style="border-left-color: var(--primary); background: rgba(0, 255, 163, 0.02);">
+                    <div class="report-title">Analisi macro AI (facoltativa)</div>
+                    <div class="report-item" style="border-left-color: var(--accent); background: var(--accent-soft);">
                         <em>Generazione dialogo interiore dell'AI... Rilevamento notizie macro in corso...</em>
                     </div>
                 </div>`;
@@ -1555,17 +1661,17 @@ IMPORTANTE: Sii analitica ma ben dosata nel volume di testo (componi esattamente
                     const divEsame = document.getElementById(idEsame);
                     if (divEsame) {
                         divEsame.innerHTML = `
-                            <div class="report-title">🧠 ESAME DI COSCIENZA DELL'AI (ANALISI DIALOGICA)</div>
+                            <div class="report-title">Analisi macro AI (facoltativa)</div>
                             <div class="report-item success" style="white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.6; max-height: 380px; overflow-y: auto; overflow-x: auto; padding-right: 12px;">${escapeHtml(risposta)}</div>`;
                     }
                 } catch (err) {
                     const divEsame = document.getElementById(idEsame);
                     if (divEsame) {
                         divEsame.innerHTML = `
-                            <div class="report-title">🧠 ESAME DI COSCIENZA DELL'AI (ANALISI DIALOGICA)</div>
+                            <div class="report-title">Analisi macro AI (facoltativa)</div>
                             <div class="report-item danger">
                                 Impossibile completare l'esame di coscienza dell'AI: <code>${escapeHtml(err.message)}</code>. <br>
-                                <span class="placeholder-text" style="font-size:11px;">Verifica che le chiavi Supabase siano configurate come Secrets nelle Edge Functions del tuo progetto Supabase.</span>
+                                <span class="placeholder-text" style="font-size:12px;">Verifica che le chiavi Supabase siano configurate come Secrets nelle Edge Functions del tuo progetto Supabase.</span>
                             </div>`;
                     }
                 }
@@ -2070,18 +2176,18 @@ function caricaGlossario() {
             <div>
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px;">
                     <div class="card-title" style="margin-bottom:0;">${escapeHtml(t.termine)}</div>
-                    <span class="badge-emotion" style="background:rgba(0,255,163,0.1); color:var(--primary); font-size:10px; border:1px solid rgba(0,255,163,0.2);">${escapeHtml(t.categoria)}</span>
+                    <span class="badge-emotion" style="background:var(--bg-raised); color:var(--accent); font-size:12px; border:1px solid var(--line);">${escapeHtml(t.categoria)}</span>
                 </div>
                 <div class="card-def" style="margin-bottom:12px; font-size:13px; line-height:1.5;">${escapeHtml(t.definizione)}</div>
                 ${t.formula ? `
-                    <div style="background:rgba(0,0,0,0.3); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; margin-bottom:14px;">
-                        <span style="font-size:10px; color:var(--text-muted); text-transform:uppercase; font-weight:700; letter-spacing:0.5px;">Formula / Regola:</span>
-                        <div style="font-family:monospace; font-size:11.5px; color:#00d2ff; margin-top:2px;"><code>${escapeHtml(t.formula)}</code></div>
+                    <div style="background:rgba(0,0,0,0.3); border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:14px;">
+                        <span style="font-size:12px; color:var(--text-2); font-weight:500;">Formula / Regola:</span>
+                        <div style="font-size:13px; color:var(--text); margin-top:2px;"><code>${escapeHtml(t.formula)}</code></div>
                     </div>` : ''}
             </div>
             ${t.configBacktest ? `
-                <button class="btn-sec" style="width:100%; padding:9px 12px; font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:6px;" onclick="lanciaBacktestRapidoGlossario(${index})">
-                    ⚡ Avvia Backtest Strategia (${t.configBacktest.ticker})
+                <button class="btn-sec" style="width:100%; padding:9px 12px; font-size:14px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:6px;" onclick="lanciaBacktestRapidoGlossario(${index})">
+                    ${window.omniTradeIcon('zap', 16)} Avvia backtest strategia (${t.configBacktest.ticker})
                 </button>` : ''}
         </div>`).join('');
 }
@@ -2128,20 +2234,20 @@ function aggiungiCondizioneVisuale() {
     if (!container) return;
     const div = document.createElement('div');
     div.className = 'rule-card';
-    div.style.cssText = 'background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;';
+    div.style.cssText = 'background:rgba(255,255,255,0.02); border:1px solid var(--line); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;';
     div.innerHTML = `
-        <span style="font-weight:700; color:var(--primary); font-size:12px;">AND (Filtro):</span>
-        <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+        <span style="font-weight:600; color:var(--accent); font-size:12px;">AND (Filtro):</span>
+        <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
             <option value="VOLUME_TICK" selected>Picco Volume Tick</option>
             <option value="VWAP_DEV">Deviazione VWAP (%)</option>
             <option value="LIQUIDITY_SWEEP">Sweep Minimi/Massimi</option>
         </select>
-        <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+        <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
             <option value="GREATER" selected>&gt; Maggiore di</option>
             <option value="LESS">&lt; Minore di</option>
         </select>
-        <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="2.0" step="0.1" style="width:90px; padding:8px 10px; font-size:12px;">
-        <button class="btn-sec" style="padding:6px 10px; font-size:11px; color:#ff4d4d; border-color:rgba(255,77,77,0.3);" onclick="this.parentElement.remove()">✕ Rimuovi</button>
+        <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="2.0" step="0.1" style="width:90px; padding:8px 10px; font-size:14px;">
+        <button class="btn-sec" style="padding:6px 10px; font-size:14px; color:var(--down); border-color:var(--line-strong);" onclick="this.parentElement.remove()">${window.omniTradeIcon('x', 16)} Rimuovi</button>
     `;
     container.appendChild(div);
 }
@@ -2226,13 +2332,25 @@ async function caricaStrategiePersonali() {
     const select = document.getElementById('savedStrategiesSelect');
     if (!select) return;
     const { data: { session } } = await sb.auth.getSession();
-    if (!session) return;
+    if (!session) {
+        const list = document.getElementById('savedStrategiesList');
+        if (list) list.replaceChildren(Object.assign(document.createElement('li'), {
+            className: 'placeholder-text',
+            textContent: 'Accedi per caricare le strategie salvate.'
+        }));
+        return;
+    }
     const { data, error } = await sb.from('strategies')
         .select('id,name,category,description,is_public,rules_json,updated_at')
         .eq('user_id', session.user.id)
         .order('updated_at', { ascending: false });
     if (error) {
         select.replaceChildren(new Option('Archivio non disponibile', ''));
+        const list = document.getElementById('savedStrategiesList');
+        if (list) list.replaceChildren(Object.assign(document.createElement('li'), {
+            className: 'placeholder-text',
+            textContent: `Impossibile caricare le strategie: ${error.message}`
+        }));
         const status = document.getElementById('builderLibraryStatus');
         if (status) status.textContent = `Impossibile caricare le strategie: ${error.message}`;
         return;
@@ -2240,7 +2358,41 @@ async function caricaStrategiePersonali() {
     strategiePersonali = data || [];
     select.replaceChildren(new Option(strategiePersonali.length ? 'Seleziona una strategia…' : 'Nessuna strategia salvata', ''));
     strategiePersonali.forEach(strategy => select.add(new Option(`${strategy.name}${strategy.is_public ? ' · pubblica' : ''}`, strategy.id)));
+    const list = document.getElementById('savedStrategiesList');
+    if (list) {
+        list.replaceChildren();
+        if (strategiePersonali.length === 0) {
+            list.append(Object.assign(document.createElement('li'), {
+                className: 'placeholder-text',
+                textContent: 'Nessuna strategia salvata.'
+            }));
+        } else {
+            strategiePersonali.forEach(strategy => {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'strategy-library-item';
+                button.dataset.strategyId = strategy.id;
+                button.textContent = strategy.name;
+                button.setAttribute('aria-pressed', 'false');
+                button.addEventListener('click', () => {
+                    select.value = strategy.id;
+                    aggiornaStrategieSelezionate();
+                    caricaVersioniStrategia();
+                });
+                item.append(button);
+                list.append(item);
+            });
+        }
+    }
     await caricaVersioniStrategia();
+}
+
+function aggiornaStrategieSelezionate() {
+    const selectedId = document.getElementById('savedStrategiesSelect')?.value;
+    document.querySelectorAll('#savedStrategiesList [data-strategy-id]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.strategyId === selectedId));
+    });
 }
 
 async function caricaVersioniStrategia() {
@@ -2405,7 +2557,7 @@ async function generaStrategiaConAI() {
     }
 
     btn.disabled = true;
-    btn.innerText = '🧠 L\'AI sta elaborando la strategia quantitativa...';
+    btn.innerText = 'L’AI sta elaborando la strategia quantitativa…';
 
     const promptSistema = `Sei l'AI Quant Architect di OmniTrade. Analizza la seguente idea di trading e restituisci ESCLUSIVAMENTE un oggetto JSON valido senza testo aggiuntivo né markdown:
 Descrizione utente: "${testoPrompt}"
@@ -2445,16 +2597,112 @@ Formato JSON atteso:
         if (valInput && dati.soglia) valInput.value = dati.soglia;
         if (sessInput && dati.sessione) sessInput.value = dati.sessione;
 
-        toast(`✨ Strategia "${dati.nome}" generata dall'AI! Pronto per il backtest.`, 'success');
+        toast(`Strategia "${dati.nome}" generata dall'AI. Pronta per il backtest.`, 'success');
     } catch (e) {
         toast(`Errore generazione AI: ${e.message}`, 'error');
     } finally {
         btn.disabled = false;
-        btn.innerText = '⚡ Genera Strategia Strutturata';
+        btn.innerText = 'Genera strategia strutturata';
     }
 }
 
 /* ============ FASE 3: MARKET REGIME ENGINE ============ */
+function aggiornaMarketBar(snapshot) {
+    if (!snapshot) return;
+    const formatNumber = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 });
+    const compactMarketBar = compactMarketBarQuery.matches;
+    const formatIndex = new Intl.NumberFormat('it-IT', {
+        maximumFractionDigits: compactMarketBar ? 0 : 1
+    });
+    const formatBtc = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 });
+    const formatPercent = value => {
+        const digits = Math.abs(value) >= 10 ? 0 : 1;
+        return `${new Intl.NumberFormat('it-IT', {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits
+        }).format(Math.abs(value))}%`;
+    };
+    const formatBasisPoints = value => new Intl.NumberFormat('it-IT', {
+        maximumFractionDigits: 0
+    }).format(Math.abs(value));
+    const setValue = (id, value, formatter = value => formatNumber.format(value)) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = Number.isFinite(value) ? formatter(value) : '—';
+    };
+    const setChange = (id, value, formatter, accessibleFormatter = formatter) => {
+        const element = document.getElementById(id);
+        if (!element) return;
+        const direction = !Number.isFinite(value) || value === 0 ? 'flat' : value > 0 ? 'up' : 'down';
+        element.dataset.direction = direction;
+        element.replaceChildren();
+        if (!Number.isFinite(value)) {
+            element.removeAttribute('aria-label');
+            element.textContent = '—';
+            return;
+        }
+        const accessibleDirection = direction === 'up' ? 'In aumento'
+            : direction === 'down' ? 'In calo' : 'Stabile';
+        element.setAttribute('aria-label', `${accessibleDirection}: ${accessibleFormatter(Math.abs(value))}`);
+        if (direction !== 'flat') {
+            const arrow = document.createElement('span');
+            arrow.className = 'market-bar-direction';
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.textContent = direction === 'up' ? '▲' : '▼';
+            element.append(arrow);
+        }
+        element.append(document.createTextNode(formatter(Math.abs(value))));
+    };
+
+    const regime = document.getElementById('marketBarRegime');
+    if (regime) {
+        regime.textContent = snapshot.score;
+    }
+    const regimeStatus = document.getElementById('marketBarRegimeStatus');
+    if (regimeStatus) {
+        regimeStatus.textContent = snapshot.label;
+        regimeStatus.style.color = snapshot.color;
+    }
+    setValue('marketBarVix', snapshot.vix, value => formatIndex.format(value));
+    setChange('marketBarVixChange', snapshot.vixChange, formatPercent);
+    setValue('marketBarDxy', snapshot.dxy, value => formatIndex.format(value));
+    setChange('marketBarDxyChange', snapshot.dxyChange, formatPercent);
+    setValue('marketBarYield', snapshot.yieldPercent, value =>
+        `${(compactMarketBar
+            ? new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 })
+            : formatNumber).format(value)}%`);
+    setChange('marketBarYieldChange', snapshot.yieldChangeBps, formatBasisPoints,
+        value => `${formatBasisPoints(value)} basis points`);
+    setValue('marketBarBtc', snapshot.btc, value => `$${formatBtc.format(value / 1000)}k`);
+    setChange('marketBarBtcChange', snapshot.btcChange, formatPercent);
+    const time = document.getElementById('marketBarTime');
+    if (time) {
+        const updatedAt = new Date(snapshot.fetchedAt);
+        time.dateTime = updatedAt.toISOString();
+        time.textContent = new Intl.DateTimeFormat('it-IT', {
+            timeZone: 'Europe/Rome',
+            hour: '2-digit',
+            minute: '2-digit'
+        }).format(updatedAt);
+    }
+}
+
+function aggiornaPollingMarketBar() {
+    if (document.visibilityState === 'hidden') {
+        if (marketBarInterval) clearInterval(marketBarInterval);
+        marketBarInterval = null;
+        return;
+    }
+    if (marketBarInterval) return;
+    if (window.omnitradeMarketBarSnapshot) calcolaMarketRegime(true);
+    marketBarInterval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') calcolaMarketRegime(true);
+    }, 60000);
+}
+
+compactMarketBarQuery.addEventListener('change', () => {
+    aggiornaMarketBar(window.omnitradeMarketBarSnapshot);
+});
+
 async function calcolaMarketRegime(quiet = false) {
     const banner = document.getElementById('marketRegimeBanner');
     const elTitolo = document.getElementById('regimeTitolo');
@@ -2499,8 +2747,8 @@ async function calcolaMarketRegime(quiet = false) {
         const sp500Change = values.sp500 ? percentChange(values.sp500) : null;
         const dxyChange = values.dxy ? percentChange(values.dxy) : null;
         const btcChange = values.btc ? percentChange(values.btc) : null;
-        const yieldPercent = values.yield ? values.yield.current / 10 : null;
-        const yieldChangeBps = values.yield ? (values.yield.current - values.yield.previous) * 10 : null;
+        const yieldPercent = values.yield ? values.yield.current : null;
+        const yieldChangeBps = values.yield ? (values.yield.current - values.yield.previous) * 100 : null;
         const components = [
             values.sp500 ? clamp(50 + (sp500Change / 2.5) * 50) : null,
             values.dxy ? clamp(50 - (dxyChange / 1) * 50) : null,
@@ -2509,10 +2757,14 @@ async function calcolaMarketRegime(quiet = false) {
             values.btc ? clamp(50 + (btcChange / 10) * 50) : null
         ].filter(Number.isFinite);
         const score = Math.round(components.reduce((sum, component) => sum + component, 0) / components.length);
-        const regime = score >= 60 ? { label: 'RISK ON', color: 'var(--primary)' }
-            : score <= 40 ? { label: 'RISK OFF', color: 'var(--danger)' }
-                : { label: 'NEUTRAL', color: '#ffd200' };
-        const updatedAt = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        const regime = score >= 60 ? { label: 'Risk on', color: 'var(--accent)' }
+            : score <= 40 ? { label: 'Risk off', color: 'var(--down)' }
+                : { label: 'Neutrale', color: UI_COLORS.warn };
+        const updatedAt = new Intl.DateTimeFormat('it-IT', {
+            timeZone: 'Europe/Rome',
+            hour: '2-digit',
+            minute: '2-digit'
+        }).format(new Date());
         const changeLabel = value => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
 
         if (elVix) elVix.textContent = values.vix ? values.vix.current.toFixed(2) : '—';
@@ -2531,7 +2783,7 @@ async function calcolaMarketRegime(quiet = false) {
             elTitolo.textContent = regime.label;
             elTitolo.style.color = regime.color;
         }
-        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk Off ≤40, Neutral 41–59, Risk On ≥60. Aggiornato alle ${updatedAt}.`;
+        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Aggiornato alle ${updatedAt}.`;
         if (banner) banner.style.borderLeftColor = regime.color;
         const homeScore = document.getElementById('homeRegimeScore');
         const homeTitle = document.getElementById('homeRegimeTitle');
@@ -2542,6 +2794,22 @@ async function calcolaMarketRegime(quiet = false) {
             homeTitle.style.color = regime.color;
         }
         if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · aggiornato alle ${updatedAt}.`;
+        const marketBarSnapshot = {
+            score,
+            label: regime.label,
+            color: regime.color,
+            vix: values.vix?.current ?? null,
+            vixChange: values.vix ? percentChange(values.vix) : null,
+            dxy: values.dxy?.current ?? null,
+            dxyChange,
+            yieldPercent,
+            yieldChangeBps,
+            btc: values.btc?.current ?? null,
+            btcChange,
+            fetchedAt: Date.now()
+        };
+        window.omnitradeMarketBarSnapshot = marketBarSnapshot;
+        aggiornaMarketBar(marketBarSnapshot);
         window.omnitradeRegimeSnapshot = {
             label: regime.label,
             score,
@@ -2568,10 +2836,10 @@ async function calcolaMarketRegime(quiet = false) {
     } catch (e) {
         window.omnitradeRegimeCheckedAt = Date.now();
         window.omnitradeRegimeContextError = e.message;
-        if (banner) banner.style.borderLeftColor = 'var(--border-color)';
+        if (banner) banner.style.borderLeftColor = 'var(--line)';
         if (elTitolo) {
-            elTitolo.textContent = 'DATI NON DISPONIBILI';
-            elTitolo.style.color = 'var(--text-muted)';
+            elTitolo.textContent = 'Dati non disponibili';
+            elTitolo.style.color = 'var(--text-2)';
         }
         if (elDesc) elDesc.textContent = `Risultato non calcolato: ${e.message}`;
         if (elAzione) elAzione.textContent = '— / 100';
@@ -2969,7 +3237,7 @@ function aggiornaTabellaPaperTrading() {
     if (elSaldo) elSaldo.innerText = '$' + paperState.saldo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (elPnl) {
         elPnl.innerText = (paperState.pnlRealizzato >= 0 ? '+$' : '-$') + Math.abs(paperState.pnlRealizzato).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        elPnl.style.color = paperState.pnlRealizzato >= 0 ? '#00ffa3' : '#ff4d4d';
+        elPnl.style.color = paperState.pnlRealizzato >= 0 ? UI_COLORS.up : UI_COLORS.down;
     }
     if (elCount) elCount.innerText = paperState.posizioni.length;
 
@@ -2987,7 +3255,7 @@ function aggiornaTabellaPaperTrading() {
             <td>${p.quantita}</td>
             <td>$${p.prezzoIngresso.toLocaleString('en-US')}</td>
             <td>-$${p.commissione.toFixed(2)}</td>
-            <td><button class="btn-sec" style="padding:6px 12px; font-size:11px;" onclick="chiudiPosizionePaper('${p.id}')">Chiudi Ora</button></td>
+            <td><button class="btn-sec" style="padding:6px 12px; font-size:14px;" onclick="chiudiPosizionePaper('${p.id}')">Chiudi ora</button></td>
         </tr>`).join('');
 
     wrap.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Ora</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Costi</th><th>Azione</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -3235,23 +3503,36 @@ async function generaBriefingGiornaliero({ force = false } = {}) {
         if (!force) {
             const existing = await leggiReportGiornaliero(session, 'briefing', reportDate);
             if (existing?.content) {
-                output.textContent = existing.content;
+                output.textContent = formatBriefingForDisplay(existing.content);
                 return;
             }
         }
         const metadata = session.user.user_metadata || {};
         const displayName = String(metadata.full_name || metadata.name || metadata.username || '').trim().split(/\s+/)[0] || 'Trader';
         const context = await preparaContestoCopilot();
-        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, nel formato OmniTrade standard.`;
+        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, in testo semplice, senza emoji o Markdown, nel formato OmniTrade standard.`;
         const briefing = await inviaRichiestaAICopilot(prompt, { level: 'trading', context });
         await salvaReportGiornaliero(session, 'briefing', reportDate, briefing);
-        output.textContent = briefing;
+        output.textContent = formatBriefingForDisplay(briefing);
     } catch (error) {
         output.textContent = `Briefing non disponibile: ${error.message}. Verifica accesso, configurazione AI e migration copilot_daily_reports su Supabase.`;
     } finally {
         button.disabled = false;
         button.textContent = 'Rigenera briefing';
     }
+}
+
+function formatBriefingForDisplay(content) {
+    return String(content || '')
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
+        .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+        .replace(/\*\*|__|`/g, '')
+        .replace(/\*/g, '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
 }
 
 async function generaDailyDebrief({ automatic = false, force = false, trades = null } = {}) {
@@ -3343,7 +3624,7 @@ function rispostaRapidaDaGlossario(query) {
     ];
     const match = terms.find(term => term.names.some(name => normalized.includes(name)));
     if (!match) return null;
-    return `📊 Analisi\n${match.definition}\n\n⚠ Rischi\nÈ una definizione didattica, non una previsione né una raccomandazione.\n\n✅ Azione consigliata\nControlla formula, timeframe e campione prima di interpretare la metrica.\n\n🎯 Motivazione\nRisposta locale dal glossario: pronta senza chiamate al provider AI.`;
+    return `Analisi\n${match.definition}\n\nRischi\nÈ una definizione didattica, non una previsione né una raccomandazione.\n\nAzione consigliata\nControlla formula, timeframe e campione prima di interpretare la metrica.\n\nMotivazione\nRisposta locale dal glossario: pronta senza chiamate al provider AI.`;
 }
 
 async function inviaInChat() {
@@ -3374,7 +3655,74 @@ async function inviaInChat() {
 
 /* ============ PORTAFOGLIO: STATO E AZIONI ============ */
 let modalitaCorrente = 'reale';
+let schedaDiarioCorrente = 'positions';
 let equityChart = null;
+
+function aggiornaSchedeDiario() {
+    document.querySelectorAll('[data-diary-tab]').forEach(tab => {
+        const selected = tab.dataset.diaryTab === schedaDiarioCorrente;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+    });
+    document.querySelectorAll('[data-diary-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.diaryPanel !== schedaDiarioCorrente;
+    });
+    const demoBanner = document.getElementById('diaryDemoBanner');
+    if (demoBanner) demoBanner.hidden = modalitaCorrente !== 'demo';
+}
+
+function selezionaSchedaDiario(scheda) {
+    if (!['positions', 'history', 'journal', 'statistics'].includes(scheda)) return;
+    setWorkspace('performance', scheda === 'journal' ? 'diario' : 'portafoglio');
+    schedaDiarioCorrente = scheda;
+    aggiornaSchedeDiario();
+}
+
+function apriFormNuovaPosizione() {
+    selezionaSchedaDiario('positions');
+    const form = document.getElementById('positionEntryDetails');
+    if (!form) return;
+    form.open = true;
+    form.scrollIntoView({ block: 'start' });
+    document.getElementById('posTicker')?.focus({ preventScroll: true });
+}
+
+document.addEventListener('keydown', event => {
+    const tab = event.target instanceof Element ? event.target.closest('[data-diary-tab]') : null;
+    if (!tab) return;
+    const tablist = tab.closest('[role="tablist"]');
+    if (!tablist) return;
+    const tabs = Array.from(tablist.querySelectorAll('[data-diary-tab]'));
+    const currentIndex = tabs.indexOf(tab);
+    if (currentIndex < 0) return;
+
+    let nextIndex;
+    switch (event.key) {
+        case 'ArrowRight':
+        case 'ArrowDown':
+            nextIndex = (currentIndex + 1) % tabs.length;
+            break;
+        case 'ArrowLeft':
+        case 'ArrowUp':
+            nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+            break;
+        case 'Home':
+            nextIndex = 0;
+            break;
+        case 'End':
+            nextIndex = tabs.length - 1;
+            break;
+        default:
+            return;
+    }
+
+    event.preventDefault();
+    tabs[nextIndex].click();
+    const selectedTab = Array.from(document.querySelectorAll('[data-diary-tab]'))
+        .find(candidate => candidate.dataset.diaryTab === tabs[nextIndex].dataset.diaryTab
+            && candidate.getClientRects().length > 0);
+    selectedTab?.focus();
+});
 
 function aggiornaDashboardPortfolio(snapshot) {
     snapshot.updatedAt = Date.now();
@@ -3382,6 +3730,7 @@ function aggiornaDashboardPortfolio(snapshot) {
     const values = {
         homeKpiSaldo: snapshot.balance,
         homeKpiPnl: snapshot.pnl,
+        homeKpiOpenPositions: Number.isFinite(snapshot.openPositions) ? String(snapshot.openPositions) : '—',
         homeKpiWinrate: snapshot.winRate,
         homeKpiProfitFactor: snapshot.profitFactor,
         homeKpiDrawdown: snapshot.drawdown
@@ -3390,14 +3739,27 @@ function aggiornaDashboardPortfolio(snapshot) {
         const element = document.getElementById(id);
         if (element) element.textContent = value;
     });
+    const pnlElement = document.getElementById('homeKpiPnl');
+    if (pnlElement) {
+        if (Number.isFinite(snapshot.pnlValue)) {
+            pnlElement.style.color = snapshot.pnlValue < 0 ? UI_COLORS.down : UI_COLORS.up;
+        } else {
+            pnlElement.style.removeProperty('color');
+        }
+    }
     const status = document.getElementById('homePortfolioStatus');
-    if (status) status.textContent = `Modalità ${snapshot.mode}; drawdown massimo calcolato sulle posizioni chiuse, in valore assoluto.`;
+    if (status) status.textContent = '';
 }
 
-function impostaModalita(m, el) {
+function impostaModalita(m) {
+    if (!['reale', 'demo'].includes(m)) return;
     modalitaCorrente = m;
-    document.querySelectorAll('#segmentedModalita button').forEach(b => b.classList.remove('active'));
-    el.classList.add('active');
+    document.querySelectorAll('.segmented-modalita button').forEach(button => {
+        const selected = button.dataset.mode === m;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    aggiornaSchedeDiario();
     ricalcolaPortafoglio();
 }
 
@@ -3502,13 +3864,13 @@ function disegnaEquity(labels, valori) {
     if (equityChart) equityChart.destroy();
     equityChart = new Chart(canvas.getContext('2d'), {
         type: 'line',
-        data: { labels, datasets: [{ label: 'Equity', data: valori, borderColor: '#00ffa3', backgroundColor: 'rgba(0,255,163,0.08)', borderWidth: 2, pointRadius: 0, tension: 0.25, fill: true }] },
+        data: { labels, datasets: [{ label: 'Equity', data: valori, borderColor: UI_COLORS.accent, backgroundColor: 'rgba(110,155,216,0.12)', borderWidth: 1.5, pointRadius: 0, tension: 0, fill: true }] },
         options: {
             responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false } },
             scales: {
-                x: { ticks: { color: '#929aa5', maxTicksLimit: 6 }, grid: { color: '#2b2f36' } },
-                y: { ticks: { color: '#929aa5', callback: (v) => '$' + v }, grid: { color: '#2b2f36' } }
+                x: { ticks: { color: UI_COLORS.text3, maxTicksLimit: 6 }, grid: { color: 'rgba(163,173,187,0.12)' } },
+                y: { ticks: { color: UI_COLORS.text3, callback: (v) => '$' + v }, grid: { color: 'rgba(163,173,187,0.12)' } }
             }
         }
     });
@@ -3516,8 +3878,13 @@ function disegnaEquity(labels, valori) {
 
 async function ricalcolaPortafoglio({ quiet = false } = {}) {
     const wrapAperte = document.getElementById('posizioniAperteWrap');
+    const wrapAperteHome = document.getElementById('homeOpenPositionsWrap');
     const wrapStorico = document.getElementById('storicoWrap');
-    wrapAperte.innerHTML = '<div class="skeleton" style="height:100px;"></div>';
+    const aggiornaMarkupPosizioni = markup => {
+        wrapAperte.innerHTML = markup;
+        if (wrapAperteHome) wrapAperteHome.innerHTML = markup;
+    };
+    aggiornaMarkupPosizioni('<div class="skeleton" style="height:100px;"></div>');
     wrapStorico.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
         const [rMov, rPos] = await Promise.all([
@@ -3569,6 +3936,8 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
             mode: modalitaCorrente,
             balance: '$' + saldo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             pnl: (pnlTot >= 0 ? '+$' : '-$') + Math.abs(pnlTot).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            pnlValue: pnlTot,
+            openPositions: aperte.length,
             winRate: (vincite.length + perdite.length) ? `${winrate.toFixed(1)}%` : '—',
             profitFactor: chiuse.length ? profitFactorLabel : '—',
             drawdown: chiuse.length ? '-$' + drawdownMassimo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
@@ -3578,17 +3947,17 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         animaContatore('kpiSaldo', saldo, { prefisso: '$', decimali: 2 });
         const segnoPnl = pnlTot >= 0 ? '+$' : '-$';
         animaContatore('kpiPnl', Math.abs(pnlTot), { prefisso: segnoPnl, decimali: 2 });
-        document.getElementById('kpiPnl').style.color = pnlTot >= 0 ? '#00ffa3' : '#ff4d4d';
+        document.getElementById('kpiPnl').style.color = pnlTot >= 0 ? UI_COLORS.up : UI_COLORS.down;
         animaContatore('kpiWinrate', winrate, { suffisso: '%', decimali: 1 });
         document.getElementById('kpiProfitFactor').innerText = isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞';
         document.getElementById('kpiRR').innerText = rrRealizzato != null ? ('1:' + rrRealizzato.toFixed(2)) : (rrMedioPianificato != null ? ('~1:' + rrMedioPianificato.toFixed(2) + ' (piano)') : '-');
         animaContatore('kpiAperte', aperte.length, { decimali: 0 });
 
         if (aperte.length === 0) {
-            wrapAperte.innerHTML = '<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>';
+            aggiornaMarkupPosizioni('<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>');
         } else {
             // FIX 6: Fetch prezzi live da Binance per crypto, Yahoo Finance per altri — calcola P&L latente
-            wrapAperte.innerHTML = '<div class="skeleton" style="height:80px;"></div>';
+            aggiornaMarkupPosizioni('<div class="skeleton" style="height:80px;"></div>');
             const prezziLive = {};
             await Promise.allSettled(aperte.map(async p => {
                 try {
@@ -3630,7 +3999,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
                 <td><button class="btn-sec" style="width:auto;padding:8px 14px;" onclick="chiediChiusura('${p.id}','${escapeHtml(p.ticker)}')">Chiudi</button></td>
             </tr>`;
             }).join('');
-            wrapAperte.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`;
+            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
         }
 
         const eventiStorico = movimenti.map(m => ({ data: m.creato_il, tipo: m.tipo === 'deposito' ? 'Deposito' : 'Prelievo', dettaglio: m.nota || '-', valore: (m.tipo === 'deposito' ? 1 : -1) * Number(m.importo) }))
@@ -3667,7 +4036,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         const status = document.getElementById('homePortfolioStatus');
         if (status) status.textContent = 'Metriche portfolio non disponibili: verifica connessione e schema Supabase.';
         if (!quiet) toast('Errore nel caricamento del portafoglio: ' + e.message, 'error');
-        wrapAperte.innerHTML = '<p class="placeholder-text">Impossibile caricare — hai eseguito schema_wallet_supabase.sql nel SQL Editor di Supabase?</p>';
+        aggiornaMarkupPosizioni('<p class="placeholder-text">Impossibile caricare — hai eseguito schema_wallet_supabase.sql nel SQL Editor di Supabase?</p>');
         wrapStorico.innerHTML = '';
     }
 }
@@ -3781,7 +4150,7 @@ function caricaGraficoVolumeStorico(symbol) {
     script.async = true;
     script.innerHTML = JSON.stringify({
         autosize: true, symbol: symbol, interval: "D", timezone: "Etc/UTC", theme: "dark", style: "1",
-        locale: "it", backgroundColor: "rgba(11, 14, 17, 1)", gridColor: "rgba(43, 47, 54, 0.5)",
+        locale: "it", backgroundColor: "rgba(20, 24, 31, 1)", gridColor: "rgba(42, 49, 61, 0.6)",
         hide_top_toolbar: true, hide_side_toolbar: true, allow_symbol_change: false,
         support_host: "https://www.tradingview.com",
         studies: ["Volume@tv-basicstudies", "MACD@tv-basicstudies"]
@@ -3827,7 +4196,7 @@ async function aggiornaOrderBook(tickerInput, { polling = true } = {}) {
                 <div class="kpi-card"><div class="kpi-label">Volume 24h (USDT)</div><div class="kpi-value">$${parseFloat(d.quoteVolume).toLocaleString('en-US', {maximumFractionDigits:0})}</div></div>
                 <div class="kpi-card"><div class="kpi-label">Massimo 24h</div><div class="kpi-value">$${parseFloat(d.highPrice).toLocaleString('en-US')}</div></div>
                 <div class="kpi-card"><div class="kpi-label">Minimo 24h</div><div class="kpi-value">$${parseFloat(d.lowPrice).toLocaleString('en-US')}</div></div>
-                <div class="kpi-card"><div class="kpi-label">Variazione 24h</div><div class="kpi-value" style="color:${variazione >= 0 ? '#00ffa3' : '#ff4d4d'}">${variazione >= 0 ? '+' : ''}${variazione.toFixed(2)}%</div></div>`;
+                <div class="kpi-card"><div class="kpi-label">Variazione 24h</div><div class="kpi-value" style="color:${variazione >= 0 ? UI_COLORS.up : UI_COLORS.down}">${variazione >= 0 ? '+' : ''}${variazione.toFixed(2)}%</div></div>`;
         } catch (e) {
             statsWrap.innerHTML = `<p class="placeholder-text">Statistiche 24h non disponibili (${escapeHtml(e.message)}).</p>`;
         }
@@ -3851,8 +4220,8 @@ async function aggiornaOrderBook(tickerInput, { polling = true } = {}) {
                 `<tr><td class="dev-pos">${parseFloat(prezzo).toLocaleString('en-US', {maximumFractionDigits:2})}</td><td>${parseFloat(qta).toFixed(4)}</td></tr>`).join('');
             wrap.innerHTML = `
                 <div class="dashboard-grid">
-                    <div><h2 style="font-size:12px; color:#ff4d4d; border:none;">VENDITA (Ask)</h2><table><thead><tr><th>Prezzo</th><th>Quantità</th></tr></thead><tbody>${righeVendita}</tbody></table></div>
-                    <div><h2 style="font-size:12px; color:#00ffa3; border:none;">ACQUISTO (Bid)</h2><table><thead><tr><th>Prezzo</th><th>Quantità</th></tr></thead><tbody>${righeAcquisto}</tbody></table></div>
+                    <div><h2 style="font-size:16px; color:var(--down); border:none;">Vendita (Ask)</h2><table><thead><tr><th>Prezzo</th><th>Quantità</th></tr></thead><tbody>${righeVendita}</tbody></table></div>
+                    <div><h2 style="font-size:16px; color:var(--up); border:none;">Acquisto (Bid)</h2><table><thead><tr><th>Prezzo</th><th>Quantità</th></tr></thead><tbody>${righeAcquisto}</tbody></table></div>
                 </div>`;
         } catch (e) {
             delete window.omnitradeOrderBookSnapshot;
@@ -3870,6 +4239,7 @@ async function aggiornaOrderBook(tickerInput, { polling = true } = {}) {
 
 let flowScoreRequestSequence = 0;
 async function aggiornaFlowScore({ refreshOrderBook = false } = {}) {
+    if (!FEATURES.flowScore) return;
     const output = document.getElementById('flowScoreOutput');
     if (!output) return;
     const requestId = ++flowScoreRequestSequence;
@@ -3941,7 +4311,7 @@ async function aggiornaFlowScore({ refreshOrderBook = false } = {}) {
         const totalWeight = components.reduce((sum, component) => sum + weights[component.name], 0);
         const score = Math.round(components.reduce((sum, component) => sum + component.score * weights[component.name], 0) / totalWeight);
         const bias = score >= 55 ? 'Bull Score' : score <= 45 ? 'Bear Score' : 'Neutrale';
-        const color = score >= 55 ? 'var(--primary)' : score <= 45 ? 'var(--danger)' : '#ffd200';
+        const color = score >= 55 ? UI_COLORS.accent : score <= 45 ? UI_COLORS.down : UI_COLORS.warn;
         const coverage = `${components.length}/4 componenti`;
         window.omnitradeFlowSnapshot = {
             asset,
@@ -4077,11 +4447,11 @@ async function caricaHeadlineInvesting() {
             const dataRaw = item.querySelector('pubDate')?.textContent;
             const data = dataRaw ? new Date(dataRaw).toLocaleString('it-IT') : '';
             const titoloMarkup = linkSicuro
-                ? `<a href="${escapeHtml(linkSicuro)}" target="_blank" rel="noopener noreferrer" style="color:#eaecef; text-decoration:none; font-weight:600;">${escapeHtml(titolo)}</a>`
-                : `<span style="color:#eaecef; font-weight:600;">${escapeHtml(titolo)}</span>`;
-            return `<div class="report-item" style="border-left-color:#474d57;">
+                ? `<a href="${escapeHtml(linkSicuro)}" target="_blank" rel="noopener noreferrer" style="color:var(--text); text-decoration:none; font-weight:500;">${escapeHtml(titolo)}</a>`
+                : `<span style="color:var(--text); font-weight:500;">${escapeHtml(titolo)}</span>`;
+            return `<div class="report-item" style="border-left-color:var(--line-strong);">
                 ${titoloMarkup}
-                <div class="placeholder-text" style="margin-top:4px; font-size:11.5px;">${escapeHtml(data)} · Investing.com</div>
+                <div class="placeholder-text" style="margin-top:4px; font-size:12px;">${escapeHtml(data)} · Investing.com</div>
             </div>`;
         }).join('');
         wrap.innerHTML = righe;
@@ -4354,10 +4724,17 @@ async function controllaStatoPushNotifiche() {
 
         pushDeviceRows = data || [];
         const current = pushDeviceRows.find(row => row.device_id === getPushDeviceId());
-        if (current?.enabled) toggle.textContent = '🔕 Disattiva su questo dispositivo';
-        else if (current) toggle.textContent = '🔔 Riattiva su questo dispositivo';
-        else if (currentPushSubscription) toggle.textContent = '🔔 Completa registrazione';
-        else toggle.textContent = '🔔 Attiva su questo dispositivo';
+        const toggleIcon = current?.enabled
+            ? 'bell-off'
+            : 'bell';
+        const toggleLabel = current?.enabled
+            ? 'Disattiva su questo dispositivo'
+            : current
+                ? 'Riattiva su questo dispositivo'
+                : currentPushSubscription
+                    ? 'Completa registrazione'
+                    : 'Attiva su questo dispositivo';
+        toggle.innerHTML = `${window.omniTradeIcon(toggleIcon, 16)} ${toggleLabel}`;
 
         toggle.disabled = Notification.permission === 'denied' && (!current || !current.enabled);
         const hasSystemTarget = pushDeviceRows.some(row => row.enabled && row.categories?.includes('system'));
@@ -4743,7 +5120,7 @@ async function avviaPollingNotizieInPagina() {
 
                     if (!soloKeywords || matchKeywords) {
                          const corpoNotifica = matchKeywords ? `[Focus: ${keywordTrovata}] ${titolo}` : titolo;
-                         toast(`🔔 NOTIZIA: ${corpoNotifica}`, "info");
+                         toast(`Notizia: ${corpoNotifica}`, "info");
 
                          if (suono) riproduciSuonoNotifica();
                     }
@@ -4761,11 +5138,13 @@ function avviaApp() {
     // Le chiavi devono risiedere SOLO nei segreti Supabase (server-side).
     ['ai_provider', 'ai_custom_key', 'ai_custom_model'].forEach(k => localStorage.removeItem(k));
 
+    applicaFeatureFlags();
     aggiornaDisclosureFonti();
+    aggiornaTitoloOggi();
     aggiornaFocusGiornaliero();
     setWorkspace('dashboard');
-    initParticles();
-    caricaTickerTapeGlobale();
+    document.addEventListener('visibilitychange', aggiornaPollingMarketBar);
+    aggiornaPollingMarketBar();
     caricaImpostazioniNotifiche();
     registraServiceWorkerPush().catch(error => console.error('[Service Worker] Registrazione fallita:', error));
     controllaStatoPushNotifiche();

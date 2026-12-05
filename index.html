@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>OmniTrade AI - Workspace Quantitativo</title>
-<meta name="description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI, il tuo workspace quantitativo per il trading.">
+<title>OmniTrade AI</title>
+<meta name="description" content="Analizza i mercati, gestisci il portafoglio e verifica le tue strategie con OmniTrade AI.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="OmniTrade AI - Workspace Quantitativo">
-<meta property="og:description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI.">
+<meta property="og:title" content="OmniTrade AI">
+<meta property="og:description" content="Analizza i mercati, gestisci il portafoglio e verifica le tue strategie con OmniTrade AI.">
 <meta property="og:url" content="https://lazar-cristian.github.io/OmniTrade-AI_public/">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="OmniTrade AI - Workspace Quantitativo">
-<meta name="twitter:description" content="Analizza mercati, gestisci il portafoglio e testa strategie con OmniTrade AI.">
-<meta name="theme-color" content="#06080b">
+<meta name="twitter:title" content="OmniTrade AI">
+<meta name="twitter:description" content="Analizza i mercati, gestisci il portafoglio e verifica le tue strategie con OmniTrade AI.">
+<meta name="theme-color" content="#14181F">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,120 +21,82 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap"></noscript>
+<link rel="stylesheet" href="tokens.css">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"></noscript>
 <style>
-    :root {
-        color-scheme: dark;
-        --bg-main: #06080b;
-        --bg-panel: rgba(18, 22, 28, 0.88);
-        --bg-panel-solid: #12161c;
-        --border-color: rgba(255, 255, 255, 0.07);
-        --primary: #00ffa3;
-        --primary-glow: rgba(0, 255, 163, 0.15);
-        --secondary: #7b2cbf;
-        --accent-blue: #00d2ff;
-        --danger: #ff4d4d;
-        --danger-glow: rgba(255, 77, 77, 0.15);
-        --text-main: #eaecef;
-        --text-muted: #929aa5;
-        --text-dark: #55606c;
-        --glass-blur: blur(8px);
-        --transition: background-color 0.2s ease-out, border-color 0.2s ease-out, color 0.2s ease-out, box-shadow 0.2s ease-out, transform 0.2s ease-out, opacity 0.2s ease-out;
-    }
-
-    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
+    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+    .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .icon { display: inline-block; width: 18px; height: 18px; flex: 0 0 auto; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .icon[width="16"] { width: 16px; height: 16px; }
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     [hidden] { display: none !important; }
-    .skip-link { position: absolute; left: -9999px; top: 0; z-index: 1000; padding: 10px 14px; background: var(--primary); color: #000; }
+    .skip-link { position: absolute; left: -9999px; top: 0; z-index: 1000; padding: 10px 14px; background: var(--accent-fill); color: var(--text); }
     .skip-link:focus { left: 8px; top: 8px; }
     body.app-hidden > .skip-link { display: none; }
 
     /* Custom scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+    ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-2); }
 
-    body { 
-        background-color: var(--bg-main); 
-        background-image: radial-gradient(circle at 80% 20%, rgba(123, 44, 191, 0.07) 0%, transparent 50%),
-                          radial-gradient(circle at 20% 80%, rgba(0, 255, 163, 0.05) 0%, transparent 50%);
-        color: var(--text-main); 
-        font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif; 
-        margin: 0; padding: 0; 
-        display: flex; height: 100vh; height: 100dvh; 
-        overflow: hidden; 
-        animation: appFade .5s ease; 
+    body {
+        background-color: var(--bg-base);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 14px;
+        line-height: 1.45;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
     }
 
-    /* MOBILE TOP BAR (visibile solo sotto i 768px) */
+    .market-bar {
+        display: flex; align-items: center; gap: 0; flex: 0 0 36px; min-width: 0;
+        height: 36px; padding: 0 16px; overflow: hidden;
+        background: var(--bg-panel); border-bottom: 1px solid var(--line);
+        font-size: 12px; white-space: nowrap;
+    }
+    .market-bar-item {
+        display: flex; align-items: center; gap: 6px; min-width: 0;
+        height: 20px; padding: 0 12px; border-right: 1px solid var(--line);
+    }
+    .market-bar-item:first-child { padding-left: 0; }
+    .market-bar-item:last-of-type { border-right: 0; }
+    .market-bar-reading { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+    .market-bar-label { color: var(--text-3); }
+    .market-bar-value { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+    .market-bar-change { display: inline-flex; align-items: center; gap: 1px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .market-bar-change[data-direction="up"] { color: var(--up); }
+    .market-bar-change[data-direction="down"] { color: var(--down); }
+    .market-bar-time { margin-left: auto; padding-left: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+    .market-bar-direction { margin-right: 3px; }
+    .app-shell { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
     .mobile-topbar { display: none; }
-    @media (max-width: 768px) {
-        .mobile-topbar { 
-            display: flex; align-items: center; justify-content: space-between; 
-            padding: 12px 18px; 
-            background: rgba(18, 22, 28, 0.85); 
-            backdrop-filter: var(--glass-blur); 
-            border-bottom: 1px solid var(--border-color); 
-            position: relative; z-index: 10; flex-shrink: 0; 
-        }
-        .mobile-topbar .brand-mobile { 
-            color: var(--primary); font-weight: 700; font-size: 19px; 
-            text-shadow: 0 0 10px rgba(0, 255, 163, 0.3);
-        }
-        .hamburger-btn { 
-            width: auto; padding: 8px 12px; background: rgba(255,255,255,0.03); 
-            border: 1px solid var(--border-color); color: var(--primary); 
-            font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer;
-            transition: var(--transition);
-        }
-        .hamburger-btn:hover { background: var(--primary-glow); }
-        body { flex-direction: column; }
-    }
-    @keyframes appFade { from{opacity:0;} to{opacity:1;} }
-
+    .bottom-nav { display: none; }
     #particleCanvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 
     /* ====== AUTH GATE (login/registrazione) — PREMIUM REDESIGN ====== */
     .auth-gate {
         position: fixed; inset: 0; z-index: 500;
         display: flex; align-items: center; justify-content: center;
-        background: radial-gradient(ellipse at 50% 0%, rgba(0,255,163,0.07) 0%, transparent 60%),
-                    radial-gradient(ellipse at 100% 100%, rgba(123,44,191,0.09) 0%, transparent 60%),
-                    rgba(4, 6, 9, 0.97);
-        backdrop-filter: blur(12px);
+        background: var(--bg-base);
         overflow: hidden;
     }
-    /* animated grid background on login screen */
-    .auth-gate::before {
-        content: ''; position: absolute; inset: -48px;
-        background-image: linear-gradient(rgba(0,255,163,0.03) 1px, transparent 1px),
-                          linear-gradient(90deg, rgba(0,255,163,0.03) 1px, transparent 1px);
-        background-size: 48px 48px;
-        animation: gridScroll 20s linear infinite;
-        pointer-events: none;
-    }
-    @keyframes gridScroll { from { transform: translate3d(0,0,0); } to { transform: translate3d(48px,48px,0); } }
 
     .auth-card {
         position: relative; z-index: 1;
         width: 440px; max-width: 94vw;
-        background: rgba(12, 16, 21, 0.88);
-        border: 1px solid rgba(0,255,163,0.15);
-        backdrop-filter: blur(24px) saturate(180%);
-        border-radius: 20px;
-        padding: 40px 36px 32px;
-        box-shadow:
-            0 0 0 1px rgba(0,255,163,0.05),
-            0 32px 80px rgba(0,0,0,0.7),
-            0 0 60px rgba(0,255,163,0.04),
-            inset 0 1px 0 rgba(255,255,255,0.08);
-        animation: authCardIn 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    @keyframes authCardIn {
-        from { opacity: 0; transform: translateY(20px) scale(0.97); }
-        to   { opacity: 1; transform: translateY(0)    scale(1);    }
+        background: var(--bg-panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-l);
+        padding: 32px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     }
     .auth-logo-wrap {
         text-align: center; margin-bottom: 28px;
@@ -142,27 +104,20 @@
     .auth-logo-icon {
         display: inline-flex; align-items: center; justify-content: center;
         width: 60px; height: 60px;
-        background: radial-gradient(circle, rgba(0,255,163,0.15), rgba(0,255,163,0.03));
-        border: 1px solid rgba(0,255,163,0.25);
-        border-radius: 16px;
+        background: var(--bg-raised);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-m);
         margin-bottom: 14px;
-        font-size: 26px;
-        box-shadow: 0 0 24px rgba(0,255,163,0.12);
-        animation: logoPulse 3s ease-in-out infinite;
     }
-    @keyframes logoPulse {
-        0%, 100% { box-shadow: 0 0 20px rgba(0,255,163,0.12); }
-        50%       { box-shadow: 0 0 36px rgba(0,255,163,0.28); }
-    }
+    .auth-logo-icon .icon { width: 24px; height: 24px; }
     .auth-logo-wrap .brand-name {
-        display: block; font-size: 26px; font-weight: 800;
-        color: var(--primary);
-        text-shadow: 0 0 24px rgba(0,255,163,0.4);
-        letter-spacing: -0.5px;
+        display: block; font-size: 20px; font-weight: 600;
+        color: var(--accent);
+        letter-spacing: 0;
     }
     .auth-logo-wrap .brand-sub {
-        display: block; font-size: 12px; color: var(--text-muted);
-        letter-spacing: 2px; text-transform: uppercase; margin-top: 4px;
+        display: block; font-size: 12px; color: var(--text-2);
+        margin-top: 4px;
     }
     /* Input with icon */
     .auth-input-wrap {
@@ -170,40 +125,39 @@
     }
     .auth-input-wrap .input-icon {
         position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-        color: var(--text-dark); font-size: 15px; pointer-events: none;
-        transition: color 0.2s;
+        color: var(--text-3); font-size: 15px; pointer-events: none;
+        transition: color var(--t-fast);
     }
     .auth-input-wrap input {
         padding-left: 40px;
         background: rgba(255,255,255,0.025);
         border: 1px solid rgba(255,255,255,0.08);
         border-radius: 10px;
-        color: #eaecef; font-size: 14px;
-        transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
+        color: var(--text); font-size: 14px;
+        transition: color var(--t-fast), border-color var(--t-fast), background-color var(--t-fast);
     }
     .auth-input-wrap input:focus-visible {
-        outline: 2px solid var(--primary);
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
-        border-color: var(--primary);
-        box-shadow: 0 0 0 3px rgba(0,255,163,0.1);
-        background: rgba(0,255,163,0.025);
+        border-color: var(--accent);
+
+        background: var(--bg-raised);
     }
     .auth-input-wrap input:focus-visible + .input-icon-right,
     .auth-input-wrap input:focus-visible ~ .input-icon {
-        color: var(--primary);
+        color: var(--accent);
     }
     .auth-input-wrap .input-icon-right {
         position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
-        color: var(--text-dark); cursor: pointer; font-size: 16px;
+        color: var(--text-3); cursor: pointer; font-size: 16px;
         padding: 4px; border-radius: 4px;
-        transition: color 0.2s;
+        transition: color var(--t-fast);
         background: none; border: none; width: auto;
     }
-    .auth-input-wrap .input-icon-right:hover { color: var(--primary); }
+    .auth-input-wrap .input-icon-right:hover { color: var(--accent); }
     .auth-input-label {
         display: block; margin-bottom: 8px;
-        color: var(--text-muted); font-size: 12px; font-weight: 600;
-        letter-spacing: 0.3px;
+        color: var(--text-2); font-size: 12px; font-weight: 600;
     }
     /* Segmented tabs inside auth card */
     .auth-tabs {
@@ -215,33 +169,30 @@
     }
     .auth-tab-btn {
         padding: 10px; border-radius: 8px;
-        background: transparent; color: var(--text-muted);
+        background: transparent; color: var(--text-2);
         border: none; font-weight: 600; font-size: 13px;
-        cursor: pointer; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+        cursor: pointer; transition: color var(--t-fast), background-color var(--t-fast), border-color var(--t-fast);
         font-family: inherit;
     }
     .auth-tab-btn.active {
-        background: var(--primary); color: #06080b;
-        box-shadow: 0 2px 10px rgba(0,255,163,0.25);
+        background: var(--accent-fill); color: var(--text);
     }
     /* Submit button with spinner state */
     .btn-auth {
         width: 100%; padding: 14px; border: none; border-radius: 10px;
-        background: linear-gradient(135deg, #00ffa3 0%, #00d4a0 100%);
-        color: #06080b; font-size: 14px; font-weight: 700;
+        background: var(--accent-fill);
+        color: var(--text); font-size: 14px; font-weight: 600;
         cursor: pointer; font-family: inherit;
-        transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
-        box-shadow: 0 4px 20px rgba(0,255,163,0.25);
+        transition: color var(--t-fast), background-color var(--t-fast), border-color var(--t-fast);
         display: flex; align-items: center; justify-content: center; gap: 10px;
         margin-top: 6px;
     }
-    .btn-auth:hover { transform: translateY(-1px); box-shadow: 0 8px 28px rgba(0,255,163,0.38); }
-    .btn-auth:active { transform: translateY(1px); }
-    .btn-auth:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-auth:hover { background: var(--accent-fill-hover); }
+    .btn-auth:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-auth .spinner {
         width: 16px; height: 16px; border: 2px solid rgba(0,0,0,0.25);
-        border-top-color: #06080b; border-radius: 50%;
-        animation: spin 0.7s linear infinite; display: none;
+        border-top-color: var(--text); border-radius: 50%;
+        display: none;
     }
     .btn-auth.loading .spinner { display: block; }
     .btn-auth.loading .btn-auth-text { display: none; }
@@ -250,196 +201,190 @@
     .auth-security-badge {
         display: flex; align-items: center; justify-content: center; gap: 7px;
         margin-top: 22px; padding: 10px 14px;
-        background: rgba(0,255,163,0.04);
-        border: 1px solid rgba(0,255,163,0.1);
-        border-radius: 8px;
-        font-size: 11px; color: var(--text-muted);
+        background: var(--bg-raised);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-m);
+        font-size: 12px; color: var(--text-2);
     }
-    .auth-security-badge .lock-icon { color: var(--primary); font-size: 12px; }
+    .auth-security-badge .lock-icon { color: var(--accent); font-size: 12px; }
     /* Error/success message */
     .auth-msg {
         min-height: 18px; font-size: 13px;
         margin-bottom: 14px; border-radius: 6px;
-        padding: 0; transition: color 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out, padding 0.2s ease-out;
+        padding: 0; transition: color var(--t-fast), background-color var(--t-fast), border-color var(--t-fast);
     }
-    .auth-msg.error { color: var(--danger); padding: 10px 12px; background: rgba(255,77,77,0.07); border: 1px solid rgba(255,77,77,0.2); }
-    .auth-msg.ok { color: var(--primary); padding: 10px 12px; background: rgba(0,255,163,0.07); border: 1px solid rgba(0,255,163,0.2); }
+    .auth-msg.error { color: var(--down); padding: 10px 12px; background: var(--down-soft); border: 1px solid var(--down-soft); }
+    .auth-msg.ok { color: var(--up); padding: 10px 12px; background: var(--up-soft); border: 1px solid var(--line-strong); }
     .forgot-pw {
         display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 0;
-        border: 0; background: transparent; color: var(--text-muted);
+        border: 0; background: transparent; color: var(--text-2);
         font: inherit; font-size: 12px; text-align: center;
-        cursor: pointer; transition: color 0.2s;
+        cursor: pointer; transition: color var(--t-fast);
     }
-    .forgot-pw:hover { color: var(--primary); }
+    .forgot-pw:hover { color: var(--accent); }
 
-    body.app-hidden > .mobile-topbar, body.app-hidden > .sidebar-overlay, body.app-hidden > .sidebar, body.app-hidden > .workspace, body.app-hidden > .copilot-fab { display: none !important; }
+    body.app-hidden > .market-bar, body.app-hidden > .mobile-topbar, body.app-hidden > .app-shell, body.app-hidden > .bottom-nav, body.app-hidden > .copilot-fab { display: none !important; }
 
     /* SIDEBAR */
-    .sidebar { 
-        position: relative; z-index: 100; width: 270px; 
-        background: rgba(13, 17, 23, 0.85); 
-        border-right: 1px solid var(--border-color); 
-        backdrop-filter: var(--glass-blur);
-        display: flex; flex-direction: column; padding: 24px 0; flex-shrink: 0; 
-        transition: transform .3s cubic-bezier(0.4, 0, 0.2, 1); 
+    .sidebar {
+        position: relative; z-index: 100; width: 216px;
+        background: var(--bg-panel);
+        border-right: 1px solid var(--line);
+        display: flex; flex-direction: column; padding: 16px 0; flex-shrink: 0;
     }
-    .sidebar-overlay { display: none; transition: opacity 0.3s ease; }
-    
-    .sidebar-close-btn { display: none; }
-    
-    @media (max-width: 768px) {
-        .sidebar { 
-            position: fixed; top: 0; left: 0; bottom: 0; 
-            transform: translateX(-100%); 
-            box-shadow: 24px 0 50px rgba(0,0,0,0.6); 
-            background: #0d1117;
-            backdrop-filter: none;
-        }
-        .sidebar.open { transform: translateX(0); }
-        .sidebar-overlay.open { 
-            display: block; position: fixed; inset: 0; 
-            background: rgba(0,0,0,0.7); 
-            backdrop-filter: blur(4px);
-            z-index: 90; 
-        }
-        .sidebar-close-btn { 
-            display: block; position: absolute; top: 20px; right: 20px; 
-            background: transparent; border: none; color: var(--text-muted); 
-            font-size: 22px; cursor: pointer; font-weight: bold; width: auto; padding: 4px 8px;
-        }
-        .sidebar-close-btn:hover { color: var(--primary); }
+    .sidebar-overlay, .sidebar-close-btn, .workspace-picker, .legacy-navigation { display: none !important; }
+    .sidebar .brand {
+        font-size: 20px; font-weight: 600; color: var(--text);
+        padding: 4px 16px 20px; border-bottom: 1px solid var(--line);
+        margin-bottom: 14px;
     }
-    
-    .sidebar .brand { 
-        font-size: 24px; font-weight: 700; color: var(--primary); 
-        padding: 0 25px 25px 25px; border-bottom: 1px solid var(--border-color); 
-        margin-bottom: 20px; text-shadow: 0 0 16px rgba(0,255,163,0.3); 
-    }
-    .workspace-picker { padding: 0 14px 14px; border-bottom: 1px solid var(--border-color); }
-    .workspace-picker-label { margin: 0 0 8px; color: var(--text-muted); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+    .workspace-picker-label { margin: 0 0 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
     .workspace-picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-    .workspace-tab { min-width: 0; padding: 9px 7px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(255,255,255,0.02); color: var(--text-muted); font: inherit; font-size: 11px; cursor: pointer; }
-    .workspace-tab:hover, .workspace-tab.active { border-color: rgba(0,255,163,0.35); background: var(--primary-glow); color: var(--primary); }
-    .workspace-nav-label { margin: 12px 10px 4px; color: var(--text-dark); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
-    .sidebar-menu { display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 0 12px; }
-    .menu-item { 
-        width: 100%; padding: 12px 16px; border: 0; background: transparent;
-        color: var(--text-muted); font-family: inherit; text-align: left;
-        text-decoration: none; font-weight: 500; font-size: 14.5px;
-        border-radius: 8px; display: flex; align-items: center; gap: 12px; 
-        cursor: pointer; transition: var(--transition); user-select: none; 
+    .workspace-tab { min-width: 0; padding: 9px 7px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,0.02); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+    .workspace-tab:hover, .workspace-tab.active { border-color: var(--accent-soft); background: var(--accent-soft); color: var(--accent); }
+    .workspace-nav-label { display: none; }
+    .sidebar-menu { display: flex; flex-direction: column; gap: 2px; flex: 1; padding: 0 8px; }
+    .menu-item {
+        width: 100%; min-height: 40px; padding: 8px 12px; border: 0; background: transparent;
+        color: var(--text-2); font-family: inherit; text-align: left;
+        text-decoration: none; font-weight: 500; font-size: 14px;
+        border-radius: 0; display: flex; align-items: center; gap: 12px;
+        cursor: pointer; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease; user-select: none;
     }
-    .menu-item:hover, .menu-item.active { 
-        background: rgba(255,255,255,0.03); 
-        color: var(--primary); 
-        box-shadow: inset 1px 0 0 var(--primary);
-    }
-    .menu-item.active {
-        background: var(--primary-glow);
-    }
-    .menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-    button.menu-item { width: 100%; text-align: left; background: none; border: 0; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
-    .sidebar-foot { padding: 15px 25px 0 25px; font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border-color); margin-top: 10px; line-height: 1.6; }
-    .copilot-fab { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: auto; min-height: 48px; padding: 0 18px; border: 1px solid rgba(0,255,163,.45); border-radius: 999px; background: #00ffa3; color: #06120d; font: inherit; font-weight: 700; box-shadow: 0 10px 32px rgba(0,0,0,.4); cursor: pointer; }
-    .copilot-fab:hover { transform: translateY(-2px); box-shadow: 0 12px 36px rgba(0,255,163,.2); }
+    .menu-item:hover, .menu-item.active { color: var(--text); }
+    .menu-item.active { background: var(--bg-raised); border-left: 2px solid var(--accent); padding-left: 10px; }
+    .menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button.menu-item { width: 100%; text-align: left; background: none; border: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-2); cursor: pointer; }
+    .sidebar-account { padding: 12px 8px 0; border-top: 1px solid var(--line); }
+    .sidebar-foot { padding: 12px 16px 0; font-size: 12px; color: var(--text-3); line-height: 1.45; }
+    .mobile-account { display: inline-flex; align-items: center; justify-content: center; width: 40px; min-height: 40px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; color: var(--text-2); }
+    .mobile-account:hover { background: var(--bg-raised); color: var(--text); }
+    .mobile-nav-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 56px; padding: 4px 2px; border: 0; border-radius: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 500; }
+    .mobile-nav-item.active { color: var(--text); border-top: 2px solid var(--accent); }
+    .mobile-nav-item .icon { width: 18px; height: 18px; }
+    .copilot-fab { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: auto; min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--accent-fill); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+    .copilot-fab:hover { background: var(--accent-fill-hover); }
     .home-hero { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
-    .home-hero h1 { margin:0; font-size:clamp(24px, 4vw, 34px); }
-    .home-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+    .home-hero h1 { margin:0; font-size:20px; }
     .home-kpi-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
-    .home-kpi-grid .home-kpi-item { min-width:0; padding:10px 8px; border-right:1px solid var(--border-color); }
+    .home-kpi-grid .home-kpi-item { min-width:0; padding:10px 8px; border-right:1px solid var(--line); }
     .home-kpi-grid .home-kpi-item:last-child { border-right:0; }
+    .home-summary-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; margin-bottom:8px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+    .home-summary-kpis .home-kpi-item { padding:14px 12px; }
+    .home-summary-kpis .kpi-value { font-size:24px; font-weight:500; }
+    .home-summary-kpis .home-regime-kpi { border-right:0; }
+    .home-regime-value { display:flex; align-items:baseline; gap:8px; }
+    .home-regime-kpi .placeholder-text { margin:2px 0 0; font-size:12px; }
+    .home-regime-kpi .btn-refresh { min-height:28px; margin-top:4px; padding:2px 8px; }
+    .home-portfolio-status { margin:0 0 12px; font-size:12px; }
+    .home-briefing-events-grid { display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:16px; margin-top:16px; }
+    .home-briefing-events-grid .panel { min-width:0; margin:0; }
+    .home-briefing-events-grid h2 { margin:0; }
+    .home-briefing-events-grid .toolbar { margin-bottom:12px; }
+    .home-briefing-events-grid .toolbar p { margin:4px 0 0; font-size:12px; }
+    .home-briefing-panel .output-box { min-height:180px; max-height:360px; padding:0; overflow:auto; border:0; background:transparent; white-space:pre-wrap; }
+    .home-events-panel .placeholder-text { margin:8px 0 0; font-size:12px; }
+    .home-open-positions { margin-top:24px; padding-top:16px; border-top:1px solid var(--line); }
+    .home-open-positions .toolbar { margin-bottom:8px; }
+    .home-next-steps { margin-top:20px; }
+    .diary-tabs { display:flex; flex:1; min-width:0; justify-content:space-between; gap:4px; margin:4px 0 16px; overflow-x:auto; border-bottom:1px solid var(--line); }
+    .diary-tabs [role="tab"] { flex:1 1 0; min-height:40px; padding:8px 2px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--text-2); font:inherit; font-size:14px; text-align:center; cursor:pointer; }
+    .diary-tabs [role="tab"][aria-selected="true"] { border-bottom-color:var(--accent); color:var(--text); }
+    .diary-tabs [role="tab"]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .diary-demo-banner { position:sticky; top:0; z-index:10; margin:0 0 12px; padding:10px 12px; border:1px solid var(--warn); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); font-size:13px; }
+    .diary-demo-banner[hidden], [data-diary-panel][hidden] { display:none !important; }
+    .capital-movement, .position-entry { margin:16px 0; border:1px solid var(--line); border-radius:var(--radius-m); }
+    .capital-movement summary, .position-entry summary { min-height:40px; padding:10px 12px; color:var(--text); cursor:pointer; }
+    .capital-movement[open] > div, .position-entry[open] > div { padding:0 12px 12px; }
+    .strategy-stepper { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 0 16px; border-bottom:1px solid var(--line); }
+    .strategy-stepper [data-strategy-step] { display:flex; align-items:center; justify-content:center; gap:8px; min-width:0; min-height:44px; padding:8px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--text-2); font:inherit; font-size:14px; cursor:pointer; }
+    .strategy-stepper [data-strategy-step][aria-current="step"] { border-bottom-color:var(--accent); color:var(--text); }
+    .strategy-stepper [data-strategy-step]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .strategy-step-number { color:var(--text-3); font-variant-numeric:tabular-nums; }
+    .strategy-layout { display:grid; grid-template-columns:minmax(210px,.7fr) minmax(0,2fr); align-items:start; gap:16px; }
+    .strategy-library, .strategy-main { min-width:0; }
+    .strategy-library { padding:16px; }
+    .strategy-library h2 { margin-top:0; }
+    .strategy-library-list { display:flex; flex-direction:column; gap:4px; max-height:280px; margin:0 0 16px; padding:0; overflow:auto; list-style:none; }
+    .strategy-library-item { width:100%; min-height:36px; padding:8px; border:1px solid transparent; border-radius:var(--radius-s); background:transparent; color:var(--text-2); text-align:left; font:inherit; font-size:13px; overflow-wrap:anywhere; cursor:pointer; }
+    .strategy-library-item:hover, .strategy-library-item[aria-pressed="true"] { border-color:var(--line); background:var(--bg-raised); color:var(--text); }
+    .strategy-main > .dashboard-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
     .home-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
-    .home-action { width:100%; min-height:80px; padding:14px; border:1px solid var(--border-color); border-radius:10px; background:rgba(255,255,255,.025); color:var(--text-main); text-align:left; font:inherit; cursor:pointer; }
-    .home-action strong { display:block; margin-bottom:5px; color:var(--primary); }
-    .home-action:hover { border-color:var(--primary); background:var(--primary-glow); }
+    .home-action { width:100%; min-height:80px; padding:14px; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); text-align:left; font:inherit; cursor:pointer; }
+    .home-action strong { display:block; margin-bottom:5px; color:var(--accent); }
+    .home-action:hover { border-color:var(--line-strong); background:var(--bg-raised); }
     .analysis-path-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
     .copilot-level-control { display:flex; align-items:center; gap:8px; margin:10px 18px 0; }
-    .copilot-level-control label { margin:0; color:var(--text-muted); font-size:12px; }
+    .copilot-level-control label { margin:0; color:var(--text-2); font-size:12px; }
     .copilot-level-control select { width:auto; min-width:190px; padding:8px 10px; }
-    .flow-score-value { font-size:clamp(28px,5vw,42px); font-weight:800; color:var(--primary); }
+    .flow-score-value { font-size:clamp(28px,5vw,42px); font-weight:600; color:var(--accent); }
     .trader-memory-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
-    .trader-memory-card { min-width:0; padding:12px; border:1px solid var(--border-color); border-radius:9px; background:rgba(255,255,255,.02); }
+    .trader-memory-card { min-width:0; padding:12px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.02); }
     .trader-memory-card strong { display:block; margin-top:5px; overflow-wrap:anywhere; }
     .portfolio-metrics-panel { margin-top:20px; }
     .portfolio-metrics-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
-    .portfolio-metric { min-width:0; padding:15px 10px; text-align:center; border-right:1px solid var(--border-color); border-bottom:1px solid var(--border-color); }
+    .portfolio-metric { min-width:0; padding:15px 10px; text-align:center; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
     .portfolio-metric:nth-child(3n) { border-right:0; }
     .portfolio-metric:nth-last-child(-n+3) { border-bottom:0; }
     .portfolio-metric .kpi-value { overflow-wrap:anywhere; }
-    .source-disclosure { margin:12px 0 0; padding:10px 12px; border-left:3px solid var(--primary); border-radius:0 8px 8px 0; background:rgba(0,255,163,.045); color:var(--text-muted); font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
-    .source-disclosure strong { color:var(--text-main); }
-    .workflow-strip { display:flex; gap:8px; overflow-x:auto; padding:4px 2px 10px; margin:0 0 14px; scrollbar-width:thin; }
-    .workflow-step { flex:0 0 auto; min-height:40px; padding:8px 12px; border:1px solid var(--border-color); border-radius:999px; background:rgba(255,255,255,.025); color:var(--text-muted); font:inherit; font-size:12px; cursor:pointer; }
-    .workflow-step:hover { border-color:var(--primary); color:var(--primary); }
+    .source-disclosure { margin:12px 0 0; padding:10px 12px; border-left:3px solid var(--line-strong); color:var(--text-2); font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
+    .source-disclosure strong { color:var(--text); }
     .copilot-dialog[hidden] { display:none; }
     .copilot-dialog:not([hidden]) { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); background:rgba(0,0,0,.72); overscroll-behavior:contain; }
-    .copilot-panel { width:min(820px,100%); max-height:min(90dvh,900px); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border-color); border-radius:16px; background:var(--bg-panel-solid); box-shadow:0 24px 80px rgba(0,0,0,.55); }
-    .copilot-panel-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border-color); }
+    .copilot-panel { width:min(820px,100%); max-height:min(90dvh,900px); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius-l); background:var(--bg-panel); box-shadow:0 8px 24px rgba(0,0,0,.4); }
+    .copilot-panel-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--line); }
     .copilot-panel-header h2 { margin:0; padding:0; border:0; }
-    .copilot-close { width:44px; min-height:44px; border:1px solid var(--border-color); border-radius:8px; background:transparent; color:var(--text-main); font:inherit; font-size:22px; cursor:pointer; }
+    .copilot-close { width:44px; min-height:44px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--text); font:inherit; font-size:22px; cursor:pointer; }
     .copilot-panel .placeholder-text { margin:12px 18px 0; }
     .copilot-panel .chat-layout { width:auto; margin:12px 18px 18px; }
-    .regime-score { font:700 34px 'Inter',sans-serif; color:var(--primary); }
+    .regime-score { font:600 34px var(--font); color:var(--accent); }
     .account-actions { display:flex; flex-wrap:wrap; gap:10px; }
 
     /* WORKSPACE */
-    .workspace { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; min-width: 0; }
-    @media (max-width: 768px) { .workspace { height: auto; flex: 1; } .view-content { padding: 16px; } }
-
-    .ticker-tape-wrap { border-bottom: 1px solid var(--border-color); background-color: #0b0e12; flex-shrink: 0; }
-    #tickerTapeInner { height: 58px; }
-    #tickerTapeInner tv-ticker-tape, .tv-chart-wrap tv-economic-calendar { display: block; width: 100%; height: 100%; }
+    .workspace { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; min-width: 0; }
+    .tv-chart-wrap tv-economic-calendar { display: block; width: 100%; height: 100%; }
 
     .view-content { flex: 1; padding: 28px; overflow-y: auto; display: none; }
-    .view-content.active { display: block; animation: viewFade .35s cubic-bezier(0.4, 0, 0.2, 1); }
-    @keyframes viewFade { from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:translateY(0);} }
+    .view-content.active { display: block; }
 
     .dashboard-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 24px; }
     @media (max-width: 980px) { .dashboard-grid { grid-template-columns: 1fr; } }
     .vwap-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .vwap-chart-card { min-width: 0; padding: 16px; border: 1px solid var(--border-color); border-radius: 10px; background: rgba(255,255,255,0.015); }
-    .vwap-chart-card h3 { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .vwap-chart-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.015); }
+    .vwap-chart-card h3 { margin: 0 0 12px; color: var(--text-2); font-size: 12px; letter-spacing: 0; }
     .vwap-chart-area { position: relative; height: 260px; }
     @media (max-width: 980px) { .vwap-charts-grid { grid-template-columns: 1fr; } }
     @media (max-width: 420px) { .vwap-chart-area { height: 220px; } }
 
-    .panel { 
-        position: relative; overflow: hidden; 
-        background: var(--bg-panel); 
-        border: 1px solid var(--border-color); 
-        backdrop-filter: var(--glass-blur);
-        border-radius: 14px; padding: 24px; height: fit-content; 
-        box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-        transition: border-color 0.3s ease;
+    .panel {
+        position: relative;
+        overflow: hidden;
+        background: var(--bg-panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-m);
+        padding: 18px;
+        height: fit-content;
+        transition: border-color var(--t-fast) ease;
     }
-    .panel::before { content:''; position:absolute; top:-60px; right:-60px; width:220px; height:220px; background: radial-gradient(circle, rgba(0,255,163,0.06), transparent 70%); pointer-events:none; }
-    h2 { position: relative; font-size: 15px; font-weight: 700; color: #ffffff; margin-top: 0; text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 20px; }
+    h1 { font-size: 20px; font-weight: 600; line-height: 1.25; }
+    h2 { position: relative; font-size: 16px; font-weight: 600; color: var(--text); margin-top: 0; line-height: 1.25; letter-spacing: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 20px; }
+    h3 { font-size: 14px; font-weight: 600; line-height: 1.25; }
 
     .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }
     .kpi-grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 20px; }
     @media (max-width: 1200px) { .kpi-grid-6 { grid-template-columns: repeat(3, 1fr); } }
-    @media (max-width: 600px) { 
-        .kpi-grid-6 { grid-template-columns: repeat(2, 1fr); } 
+    @media (max-width: 600px) {
+        .kpi-grid-6 { grid-template-columns: repeat(2, 1fr); }
         .kpi-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 420px) {
         .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    .kpi-card { 
-        background: rgba(255,255,255,0.02); 
-        border: 1px solid var(--border-color); 
-        border-radius: 10px; padding: 16px 12px; text-align: center; 
-        transition: var(--transition); 
-        box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
-    }
-    .kpi-card:hover { 
-        border-color: var(--primary); 
-        box-shadow: 0 0 12px rgba(0,255,163,0.1), inset 0 1px 0 rgba(255,255,255,0.05); 
-        transform: translateY(-3px); 
-    }
-    .kpi-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; font-weight: 700; letter-spacing: 0.5px; }
-    .kpi-value { font-size: 19px; font-weight: 700; color: #ffffff; font-family: 'Inter', sans-serif; }
-    .kpi-value.anomaly { color: var(--danger); animation: flash 1.5s 3; }
+    .kpi-card { background: transparent; border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 12px; text-align: left; }
+    .kpi-card:hover { background: var(--bg-raised); }
+    .kpi-label { font-size: 13px; color: var(--text-2); margin-bottom: 6px; font-weight: 500; letter-spacing: 0; }
+    .kpi-value { font-size: 24px; font-weight: 500; color: var(--text); font-family: var(--font); }
+    .kpi-value.anomaly { color: var(--down); }
     .kpi-value, .num, td { font-variant-numeric: tabular-nums; }
     h1, h2, h3 { text-wrap: balance; }
     @media (prefers-reduced-motion: reduce) {
@@ -454,24 +399,24 @@
     .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     @media (max-width: 480px) { .form-row { grid-template-columns: 1fr; } }
     .form-group { margin-bottom: 16px; }
-    label { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
-    input, select { 
-        width: 100%; padding: 12px; 
-        background: rgba(255,255,255,0.02); 
-        border: 1px solid var(--border-color); 
-        border-radius: 8px; color: white; font-size: 13.5px; 
-        transition: var(--transition);
+    label { display: block; margin-bottom: 8px; color: var(--text-2); font-size: 13px; font-weight: 500; }
+    input, select {
+        width: 100%; height: 36px; padding: 8px 12px;
+        background: var(--bg-base);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-s); color: var(--text); font-size: 14px;
+        transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease;
         font-family: inherit;
         -webkit-appearance: none; appearance: none;
     }
     /* FIX: Dropdown options — dark bg + light text (il browser non eredita il parent) */
     select option {
-        background-color: #12161c;
-        color: #eaecef;
+        background-color: var(--bg-panel);
+        color: var(--text);
     }
     select option:checked, select option:focus, select option:hover {
-        background-color: rgba(0, 255, 163, 0.15);
-        color: var(--primary);
+        background-color: var(--accent-soft);
+        color: var(--accent);
     }
     /* Custom dropdown arrow */
     select {
@@ -481,155 +426,193 @@
         padding-right: 36px;
     }
     input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
-        outline: 2px solid var(--primary);
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
-        border-color: var(--primary);
-        box-shadow: 0 0 8px var(--primary-glow);
-        background: rgba(255,255,255,0.04);
+        border-color: var(--accent);
+
+        background: var(--bg-raised);
     }
-    .form-label { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: 12.5px; font-weight: 600; }
+    .form-label { display: block; margin-bottom: 8px; color: var(--text-2); font-size: 13px; font-weight: 500; }
     input[type="checkbox"], input[type="radio"] {
         width: 20px; height: 20px; flex: 0 0 20px; margin: 0; padding: 0;
         border: 0; border-radius: 4px; background: transparent;
-        accent-color: var(--primary); appearance: auto; -webkit-appearance: auto;
+        accent-color: var(--accent); appearance: auto; -webkit-appearance: auto;
         color-scheme: dark; cursor: pointer;
     }
     input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
-        outline: 2px solid var(--primary); outline-offset: 3px; box-shadow: none;
+        outline: 2px solid var(--accent); outline-offset: 3px;
     }
     input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; opacity: 0.55; }
-    .push-category-hint { margin: -4px 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+    .push-category-hint { margin: -4px 0 12px; color: var(--text-2); font-size: 12px; line-height: 1.5; }
     .push-category-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .push-category-option {
         display: flex; align-items: center; gap: 8px; width: auto; min-height: 40px;
-        margin: 0; padding: 7px 10px; border: 1px solid var(--border-color);
-        border-radius: 8px; background: rgba(255,255,255,0.025); color: var(--text-muted);
-        cursor: pointer; user-select: none; transition: var(--transition);
+        margin: 0; padding: 7px 10px; border: 1px solid var(--line);
+        border-radius: 8px; background: rgba(255,255,255,0.025); color: var(--text-2);
+        cursor: pointer; user-select: none; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease;
     }
     .push-category-option.is-selected {
-        border-color: rgba(0,255,163,0.7); background: rgba(0,255,163,0.09); color: #eafff7;
+        border-color: var(--accent-soft); background: var(--accent-soft); color: var(--text);
     }
     .push-category-option.is-saving { opacity: 0.65; cursor: wait; }
-    .push-category-summary { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; }
-    .push-category-summary.is-empty { color: #ffbf69; }
+    .push-category-summary { margin: 8px 0 0; color: var(--text-2); font-size: 12px; }
+    .push-category-summary.is-empty { color: var(--warn); }
 
     .btn-group { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
-    button { 
-        width: 100%; padding: 14px; border: none; border-radius: 8px; 
-        font-size: 13.5px; font-weight: 700; cursor: pointer; 
-        transition: var(--transition); font-family: inherit; 
+    button {
+        width: 100%;
+        height: 36px;
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-m);
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease;
+        font-family: inherit;
     }
-    .btn-main { background-color: var(--primary); color: #06080b; box-shadow: 0 4px 16px rgba(0, 255, 163, 0.2); }
-    .btn-main:hover { background-color: #00db8b; transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 255, 163, 0.35); }
-    .btn-main:active { transform: translateY(1px); }
-    .btn-sec { background-color: rgba(255,255,255,0.05); color: white; border: 1px solid var(--border-color); }
-    .btn-sec:hover { background-color: rgba(255,255,255,0.08); border-color: var(--text-muted); }
-    .btn-save { background-color: transparent; color: var(--primary); border: 1px solid var(--primary); }
-    .btn-save:hover { background-color: var(--primary-glow); }
-    button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+    .btn-main { background-color: var(--accent-fill); color: var(--text); }
+    .btn-main:hover { background-color: var(--accent-fill-hover); }
+    .btn-sec { background-color: transparent; color: var(--text); border-color: var(--line-strong); }
+    .btn-sec:hover { background-color: var(--bg-raised); border-color: var(--line-strong); }
+    .btn-save { background-color: transparent; color: var(--accent); border: 1px solid var(--line-strong); }
+    .btn-save:hover { background-color: var(--bg-raised); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    .output-box { 
-        background: rgba(0,0,0,0.2); 
-        border: 1px solid var(--border-color); 
+    .output-box {
+        background: rgba(0,0,0,0.2);
+        border: 1px solid var(--line);
         border-radius: 10px; padding: 20px; min-height: 400px;
         max-height: 560px;
         overflow-y: auto;
         overflow-x: auto;
-        font-size: 13.5px; line-height: 1.6; 
+        font-size: 14px; line-height: 1.45;
     }
     .report-section { margin-bottom: 22px; }
-    .report-title { font-weight: 700; color: var(--primary); text-transform: uppercase; font-size: 12.5px; margin-bottom: 10px; letter-spacing: 0.5px; }
-    .report-item { background: rgba(255,255,255,0.01); padding: 12px 16px; border-left: 4px solid var(--text-dark); margin-bottom: 10px; border-radius: 0 8px 8px 0; font-size: 13px; }
-    .report-item.danger { border-left-color: var(--danger); background: rgba(255, 77, 77, 0.04); }
-    .report-item.success { border-left-color: var(--primary); background: rgba(0, 255, 163, 0.03); }
-    .report-item.warning { border-left-color: #ffd200; background: rgba(255, 210, 0, 0.03); }
-    .placeholder-text { color: var(--text-dark); font-size: 13px; }
+    .report-title { font-weight: 600; color: var(--accent); font-size: 12px; margin-bottom: 10px; letter-spacing: 0; }
+    .report-item { background: rgba(255,255,255,0.01); padding: 12px 16px; border-left: 4px solid var(--text-3); margin-bottom: 10px; border-radius: 0 8px 8px 0; font-size: 13px; }
+    .report-item.danger { border-left-color: var(--down); background: var(--down-soft); }
+    .report-item.success { border-left-color: var(--up); background: var(--up-soft); }
+    .report-item.warning { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+    .placeholder-text { color: var(--text-3); font-size: 13px; }
 
     /* SEGMENTED TOGGLE */
-    .segmented { display: inline-flex; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 4px; gap: 4px; height: fit-content; }
-    .segmented button { width: auto; padding: 8px 18px; border-radius: 6px; background: transparent; color: var(--text-muted); font-weight: 600; font-size: 12.5px; }
-    .segmented button.active { background: var(--primary); color: #06080b; box-shadow: 0 2px 8px rgba(0, 255, 163, 0.2); }
+    .segmented { display: inline-flex; background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 8px; padding: 4px; gap: 4px; height: fit-content; }
+    .segmented button { width: auto; padding: 8px 18px; border-radius: 6px; background: transparent; color: var(--text-2); font-weight: 500; font-size: 14px; }
+    .segmented button.active { background: var(--accent-fill); color: var(--text); }
     .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 15px; }
 
     /* CHAT */
-    .chat-layout { max-width: 900px; margin: 0 auto; background: var(--bg-panel); border: 1px solid var(--border-color); backdrop-filter: var(--glass-blur); border-radius: 12px; display: flex; flex-direction: column; height: 75vh; box-shadow: 0 12px 40px rgba(0,0,0,0.4); }
+    .chat-layout { max-width: 900px; margin: 0 auto; background: var(--bg-panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; height: 75vh;  }
     .chat-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
     .msg { max-width: 78%; padding: 12px 18px; border-radius: 10px; font-size: 14px; line-height: 1.55; }
-    .msg.user { background: var(--secondary); color: white; align-self: flex-end; border-bottom-right-radius: 2px; box-shadow: 0 4px 12px rgba(123, 44, 191, 0.15); }
-    .msg.ai { background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); align-self: flex-start; border-bottom-left-radius: 2px; }
-    .chat-input-area { padding: 16px; border-top: 1px solid var(--border-color); display: flex; gap: 10px; background: rgba(0,0,0,0.1); border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+    .msg.user { background: var(--accent-fill); color: var(--text); align-self: flex-end; border-bottom-right-radius: 2px; }
+    .msg.ai { background: rgba(255,255,255,0.02); border: 1px solid var(--line); align-self: flex-start; border-bottom-left-radius: 2px; }
+    .chat-input-area { padding: 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; background: rgba(0,0,0,0.1); border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
     .chat-input-area input { flex: 1; }
     .chat-input-area button { width: auto; padding: 12px 24px; }
 
     /* TABLES */
     table { width: 100%; border-collapse: collapse; background: transparent; border-radius: 8px; overflow: hidden; }
-    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.01); }
+    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.01); }
     .table-scroll table { min-width: 580px; }
-    th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 13.5px; }
-    th { background: rgba(255,255,255,0.03); color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
-    td { font-family: 'Inter', sans-serif; }
+    code { font-family: var(--font); }
+    th, td { height: 36px; padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); font-size: 13px; }
+    th { position: sticky; top: 0; background: var(--bg-panel); color: var(--text-3); font-weight: 500; font-size: 12px; letter-spacing: 0; }
+    td { font-family: var(--font); }
     tr:hover { background-color: rgba(255, 255, 255, 0.015); }
-    .badge-emotion { padding: 4px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 700; background-color: rgba(255,255,255,0.05); color: var(--primary); }
-    .badge-long { background-color: var(--primary-glow); color: var(--primary); border: 1px solid rgba(0,255,163,0.3); }
-    .badge-short { background-color: var(--danger-glow); color: var(--danger); border: 1px solid rgba(255,77,77,0.3); }
-    .dev-pos { color: var(--primary); text-shadow: 0 0 8px rgba(0,255,163,0.2); } 
-    .dev-neg { color: var(--danger); text-shadow: 0 0 8px rgba(255,77,77,0.2); }
-    .btn-refresh { width: auto; padding: 10px 18px; background: rgba(255,255,255,0.03); color: var(--primary); border: 1px solid var(--border-color); border-radius: 6px; }
-    .btn-refresh:hover { background: var(--primary-glow); }
+    .badge-emotion { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; background-color: rgba(255,255,255,0.05); color: var(--accent); }
+    .badge-long { background-color: var(--up-soft); color: var(--up); border: 1px solid var(--line); }
+    .badge-short { background-color: var(--down-soft); color: var(--down); border: 1px solid var(--down-soft); }
+    .dev-pos { color: var(--up); }
+    .dev-neg { color: var(--down); }
+    .btn-refresh { width: auto; padding: 10px 18px; background: rgba(255,255,255,0.03); color: var(--accent); border: 1px solid var(--line); border-radius: 6px; }
+    .btn-refresh:hover { background: var(--accent-soft); }
     .orderbook-notice {
         margin: 18px 0 0; padding: 14px 16px;
-        border: 1px solid rgba(0,210,255,0.2); border-left: 3px solid var(--accent-blue);
-        border-radius: 8px; background: rgba(0,210,255,0.04);
-        color: var(--text-muted); font-size: 13px; line-height: 1.55;
+        border: 1px solid var(--accent-soft); border-left: 3px solid var(--accent);
+        border-radius: 8px; background: var(--accent-soft);
+        color: var(--text-2); font-size: 13px; line-height: 1.55;
     }
-    .orderbook-notice strong { color: var(--text-main); }
+    .orderbook-notice strong { color: var(--text); }
 
     /* GLOSSARY */
     .glossary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
     @media (max-width: 900px) { .glossary-grid { grid-template-columns: 1fr; } }
-    .card { background: var(--bg-panel); border: 1px solid var(--border-color); backdrop-filter: var(--glass-blur); border-radius: 10px; padding: 20px; transition: var(--transition); }
-    .card:hover { border-color: var(--primary); transform: translateY(-2px); }
-    .card-title { font-size: 16.5px; color: var(--primary); font-weight: 700; margin-bottom: 8px; }
-    .card-cat { display: inline-block; font-size: 10px; background-color: rgba(255,255,255,0.04); color: var(--text-muted); padding: 3px 8px; border-radius: 4px; margin-bottom: 12px; font-weight: 700; text-transform: uppercase; }
-    .card-def { color: var(--text-main); font-size: 13px; line-height: 1.6; }
+    .card { background: var(--bg-panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease; }
+    .card:hover { border-color: var(--line-strong); }
+    .card-title { font-size: 16px; color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+    .card-cat { display: inline-block; font-size: 12px; background-color: rgba(255,255,255,0.04); color: var(--text-2); padding: 3px 8px; border-radius: 4px; margin-bottom: 12px; font-weight: 600; }
+    .card-def { color: var(--text); font-size: 13px; line-height: 1.6; }
 
     /* TRADINGVIEW CONTAINERS */
-    .tv-chart-wrap { height: 560px; border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; background: #131722; }
+    .tv-chart-wrap { height: 560px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg-panel); }
     @media (max-width: 768px) { .tv-chart-wrap { height: 380px; } .tv-watchlist-wrap { height: 320px; } }
-    .tv-watchlist-wrap { height: 420px; border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; margin-top: 20px; background: #131722; }
+    .tv-watchlist-wrap { height: 420px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 20px; background: var(--bg-panel); }
 
     /* SKELETON */
-    .skeleton { background: linear-gradient(90deg, rgba(255,255,255,0.02) 25%, rgba(255,255,255,0.06) 37%, rgba(255,255,255,0.02) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; border-radius: 8px; }
-    @keyframes shimmer { 0%{background-position:100% 50%;} 100%{background-position:0 50%;} }
+    .skeleton { background: var(--bg-raised); border-radius: var(--radius-m); }
 
     /* TOASTS */
     #toastContainer { position: fixed; bottom: 20px; right: 20px; left: 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; z-index: 3000; pointer-events: none; }
-    .toast { pointer-events: auto; min-width: 280px; max-width: 380px; width: 100%; background-color: rgba(18, 22, 28, 0.95); border: 1px solid var(--border-color); border-left: 4px solid var(--primary); backdrop-filter: var(--glass-blur); border-radius: 8px; padding: 14px 16px; font-size: 13px; box-shadow: 0 12px 36px rgba(0,0,0,0.5); animation: toastIn .25s cubic-bezier(0.4, 0, 0.2, 1); }
+    .toast { pointer-events: auto; min-width: 280px; max-width: 380px; width: 100%; background-color: var(--bg-raised); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-m); padding: 14px 16px; font-size: 13px; }
     @media (max-width: 480px) { #toastContainer { left: 10px; right: 10px; bottom: 10px; align-items: stretch; } .toast { min-width: 0; max-width: none; } }
-    .toast.error { border-left-color: var(--danger); }
-    .toast.info { border-left-color: var(--accent-blue); }
-    .toast.fadeout { animation: toastOut .25s ease forwards; }
-    #paperQuoteStatus.is-stale { color: var(--danger); }
-    @keyframes toastIn { from{transform:translateX(30px); opacity:0;} to{transform:translateX(0); opacity:1;} }
-    @keyframes toastOut { from{opacity:1;} to{opacity:0; transform:translateX(30px);} }
+    .toast.error { border-left-color: var(--down); }
+    .toast.info { border-left-color: var(--accent); }
+    .toast.fadeout { opacity: 0; }
+    #paperQuoteStatus.is-stale { color: var(--down); }
 
     /* MODAL */
-    .modal-overlay { position: fixed; inset: 0; background: rgba(5,7,9,0.8); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; z-index: 4000; animation: fadeIn .2s ease; }
-    .modal-box { background-color: #12161c; border: 1px solid var(--border-color); border-radius: 12px; padding: 26px; width: 390px; max-width: 92vw; box-shadow: 0 24px 64px rgba(0,0,0,0.6); }
-    .modal-box h3 { margin-top: 0; color: #fff; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(10,12,16,.7); display: flex; align-items: center; justify-content: center; z-index: 4000; }
+    .modal-box { background-color: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-l); padding: 26px; width: 390px; max-width: 92vw; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    .modal-box h3 { margin-top: 0; color: var(--text); font-size: 16px; font-weight: 600; letter-spacing: 0; }
     .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
     .modal-actions button { width: auto; flex: 1; padding: 12px; }
-    @keyframes fadeIn { from{opacity:0;} to{opacity:1;} }
-
-    @keyframes flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-
     @media (max-width: 768px) {
         body { min-height: 100dvh; }
+        .market-bar {
+            display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+            gap: 0; padding: 0 4px;
+        }
+        .market-bar-item {
+            display: grid; grid-template-columns: auto minmax(0, 1fr);
+            grid-template-rows: 14px 14px; align-content: center; align-items: center;
+            column-gap: 3px; height: 30px; padding: 0 4px; overflow: hidden;
+        }
+        .market-bar-reading { display: contents; }
+        .market-bar-label { grid-column: 1; grid-row: 1; }
+        .market-bar-value { grid-column: 2; grid-row: 1; justify-self: end; }
+        .market-bar-change, .market-bar-regime-status {
+            grid-column: 1 / -1; grid-row: 2; justify-self: center;
+        }
+        .market-bar-regime-status { color: var(--text-2); font-size: 12px; line-height: 14px; }
+        .market-bar-label-desktop { display: none; }
+        .market-bar-label-mobile { display: inline; }
+        .market-bar-label, .market-bar-value, .market-bar-change { font-size: 12px; line-height: 14px; }
+        .market-bar-value { overflow: visible; text-overflow: clip; }
+        .market-bar-change { overflow: visible; }
+        .market-bar-time { align-self: center; margin: 0; padding: 0 4px; font-size: 12px; }
         .mobile-topbar {
-            padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+            display: flex; align-items: center; justify-content: space-between;
+            flex: 0 0 52px; min-height: 52px;
+            padding: calc(6px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+            background: var(--bg-panel); border-bottom: 1px solid var(--line);
+        }
+        .mobile-topbar .brand-mobile { color: var(--text); font-size: 20px; font-weight: 600; }
+        .app-shell { flex-direction: column; }
+        .sidebar, .sidebar-overlay { display: none !important; }
+        .bottom-nav {
+            position: fixed; z-index: 2000; right: 0; bottom: 0; left: 0;
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+            min-height: calc(56px + env(safe-area-inset-bottom));
+            padding: 0 0 env(safe-area-inset-bottom);
+            background: var(--bg-panel); border-top: 1px solid var(--line);
+        }
+        .workspace { height: auto; flex: 1; min-height: 0; }
+        .mobile-topbar {
+            padding-top: max(6px, env(safe-area-inset-top));
         }
         .workspace { min-height: 0; }
-        #tickerTapeInner { height: 48px; }
         .view-content {
             min-height: 0;
             padding: 16px max(14px, env(safe-area-inset-right)) max(92px, calc(76px + env(safe-area-inset-bottom))) max(14px, env(safe-area-inset-left));
@@ -644,17 +627,20 @@
         .sidebar-menu { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
         .sidebar .brand { padding-right: 56px; }
         .menu-item { min-height: 44px; }
-        .workspace-tab, .workflow-step, .push-category-option { min-height: 44px; }
+        .workspace-tab, .push-category-option { min-height: 44px; }
         .panel, .card { min-width: 0; padding: 18px; }
         .dashboard-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 14px; }
         .dashboard-grid > *, .toolbar > *, .home-hero > *, .form-row > * { min-width: 0; }
         .kpi-grid, .kpi-grid-6, .glossary-grid { min-width: 0; }
+        .strategy-layout, .strategy-main > .dashboard-grid { grid-template-columns:minmax(0,1fr) !important; }
         .toolbar { align-items: stretch; }
+        .diary-actions { flex-direction: column; align-items: stretch; }
+        .diary-actions .diary-tabs { width: 100%; }
         .toolbar > .segmented { align-self: flex-start; max-width: 100%; overflow-x: auto; }
         .segmented button { min-height: 44px; padding: 8px 12px; }
         input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px; font-size: 16px; }
         button { min-height: 44px; }
-        button, a, .menu-item { touch-action: manipulation; -webkit-tap-highlight-color: rgba(0,255,163,.16); }
+        button, a, .menu-item { touch-action: manipulation; -webkit-tap-highlight-color: var(--accent-soft); }
         .home-hero > button { width: 100%; }
         .output-box { min-height: 220px; max-height: min(55dvh, 480px); padding: 14px; overflow-wrap: anywhere; }
         .msg { max-width: 90%; overflow-wrap: anywhere; }
@@ -672,31 +658,41 @@
         .copilot-panel { max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
         .copilot-panel .chat-layout { height:min(65dvh,620px); min-height:300px; }
         #toastContainer { bottom: max(10px, env(safe-area-inset-bottom)); }
-        .home-summary-grid { grid-template-columns:1fr; }
         .home-kpi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
         .home-kpi-grid .home-kpi-item:nth-child(3n) { border-right:0; }
-        .copilot-fab { right:max(14px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); width:52px; height:52px; min-height:52px; padding:0; border-radius:50%; font-size:0; }
+        .home-summary-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .home-summary-kpis .home-kpi-item:nth-child(2n) { border-right:0; }
+        .home-summary-kpis .home-kpi-item:nth-child(2n+1) { border-right:1px solid var(--line); }
+        .home-summary-kpis .home-kpi-item:nth-child(n+3) { border-top:1px solid var(--line); }
+        .home-briefing-events-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
+        .home-regime-kpi .btn-refresh { min-height:44px; }
+        .copilot-fab { right:max(14px, env(safe-area-inset-right)); bottom:calc(68px + env(safe-area-inset-bottom)); width:52px; height:52px; min-height:52px; padding:0; border-radius:50%; font-size:0; }
         .copilot-fab::after { content:'AI'; font-size:14px; }
     }
 
     @media (max-width: 420px) {
+        .market-bar { padding: 0 2px; }
+        .market-bar-item { padding: 0 2px; }
+        .market-bar-reading { gap: 2px; }
+        .market-bar-label, .market-bar-value, .market-bar-change, .market-bar-time { font-size: 12px; }
+        .market-bar-time { padding: 0 2px; }
         .view-content {
             padding-left: max(12px, env(safe-area-inset-left));
             padding-right: max(12px, env(safe-area-inset-right));
         }
         .panel, .card { padding: 15px; }
         .kpi-card { padding: 13px 8px; }
-        .kpi-value { font-size: 17px; }
-        .home-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .kpi-value { font-size: 16px; }
+        .home-kpi-grid:not(.home-summary-kpis) { grid-template-columns:repeat(2,minmax(0,1fr)); }
         .home-kpi-grid .home-kpi-item { padding:9px 5px; }
         .home-kpi-grid .home-kpi-item:nth-child(2n) { border-right:0; }
-        .home-kpi-grid .home-kpi-item:nth-child(odd) { border-right:1px solid var(--border-color); }
-        .home-kpi-grid .kpi-value { font-size:15px; }
+        .home-kpi-grid .home-kpi-item:nth-child(odd) { border-right:1px solid var(--line); }
+        .home-kpi-grid .kpi-value { font-size:16px; }
         .analysis-path-grid { grid-template-columns:1fr; }
         .portfolio-metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-        .portfolio-metric:nth-child(3n) { border-right:1px solid var(--border-color); }
+        .portfolio-metric:nth-child(3n) { border-right:1px solid var(--line); }
         .portfolio-metric:nth-child(2n) { border-right:0; }
-        .portfolio-metric:nth-last-child(-n+3) { border-bottom:1px solid var(--border-color); }
+        .portfolio-metric:nth-last-child(-n+3) { border-bottom:1px solid var(--line); }
         .portfolio-metric:nth-last-child(-n+1) { border-bottom:0; }
         .chat-box { padding: 14px; }
         .chat-input-area { padding: 12px; gap: 8px; }
@@ -712,15 +708,72 @@
 <body class="app-hidden">
 <a class="skip-link" href="#main">Vai al contenuto</a>
 
-<canvas id="particleCanvas" aria-hidden="true"></canvas>
-
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-layout-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+    <symbol id="icon-candlestick-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/><path d="M16 9h4v4h-4z"/><path d="M11 5h4v6h-4z"/><path d="M6 14h4v3H6z"/></symbol>
+    <symbol id="icon-flask-conical" viewBox="0 0 24 24"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M8.2 14h7.6"/></symbol>
+    <symbol id="icon-notebook-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M8 3v18"/><path d="M16 5l3 3"/><path d="m12 12 7-7 3 3-7 7-4 1z"/></symbol>
+    <symbol id="icon-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="icon-calendar-days" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol>
+    <symbol id="icon-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="icon-file-chart-column" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></symbol>
+    <symbol id="icon-move-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></symbol>
+    <symbol id="icon-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2z"/></symbol>
+    <symbol id="icon-newspaper" viewBox="0 0 24 24"><path d="M4 2h16v20H4z"/><path d="M4 18H2V5"/><path d="M8 6h8v4H8zM8 14h8M8 18h8"/></symbol>
+    <symbol id="icon-globe-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></symbol>
+    <symbol id="icon-library" viewBox="0 0 24 24"><path d="m16 6 4 14M12 6l4 14M8 7l4 13M4 8l4 12M2 21h20M3 3l18-1"/></symbol>
+    <symbol id="icon-circle-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/></symbol>
+    <symbol id="icon-briefcase-business" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/></symbol>
+    <symbol id="icon-folders" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-9L9 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/><path d="M2 10h20"/></symbol>
+    <symbol id="icon-book-open" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18V5a2 2 0 0 1 2-2h3a4 4 0 0 1 4 4 4 4 0 0 1 4-4h3a2 2 0 0 1 2 2v13"/><path d="M3 18a3 3 0 0 1 3-3h2a4 4 0 0 1 4 4 4 4 0 0 1 4-4h2a3 3 0 0 1 3 3"/></symbol>
+    <symbol id="icon-brain" viewBox="0 0 24 24"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.6 6.5a3 3 0 0 0-5.6-1.5 3 3 0 0 0-5.6 1.5 3 3 0 0 0-1.4 5.5 3 3 0 0 0 3 5.5 3 3 0 0 0 8 0 3 3 0 0 0 3-5.5 3 3 0 0 0-1.4-5.5z"/></symbol>
+    <symbol id="icon-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="icon-key-round" viewBox="0 0 24 24"><path d="M2 18v3h3l2.2-2.2"/><circle cx="8.5" cy="15.5" r="5.5"/><path d="m16 10 5 5-2 2-5-5"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a13.6 13.6 0 0 1-3 3.8"/><path d="M6.6 6.6C3.7 8.3 2 12 2 12s3.6 7 10 7a10 10 0 0 0 3-.5"/></symbol>
+    <symbol id="icon-lock-keyhole" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></symbol>
+    <symbol id="icon-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="m19 14 1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3z"/></symbol>
+    <symbol id="icon-radio" viewBox="0 0 24 24"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M8.5 15.5a5 5 0 0 1 0-7.1M12 12h.01"/><circle cx="12" cy="12" r="2"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></symbol>
+    <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+    <symbol id="icon-bell-off" viewBox="0 0 24 24"><path d="M10.3 5.3A6 6 0 0 1 18 8c0 7 3 7 3 9h-8"/><path d="M3 3l18 18M6 17c0-1 1-2 1-5"/><path d="M10 21h4"/></symbol>
+    <symbol id="icon-zap" viewBox="0 0 24 24"><path d="m13 2-3 8h8L9 22l3-9H4z"/></symbol>
+    <symbol id="icon-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
+    <symbol id="icon-bot" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8V4H8"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/><path d="M9 18h6"/></symbol>
+    <symbol id="icon-clipboard-list" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="18" rx="2"/><path d="M16 3.5V2H10v4h6V4M11 11h6M11 15h6"/><path d="M4 7H3v14h13"/></symbol>
+    <symbol id="icon-puzzle" viewBox="0 0 24 24"><path d="M19.4 13a1.7 1.7 0 0 0 0-3.4H18V5a2 2 0 0 0-2-2h-4v1.4a1.7 1.7 0 1 1-3.4 0V3H5a2 2 0 0 0-2 2v4h1.4a1.7 1.7 0 1 1 0 3.4H3V17a2 2 0 0 0 2 2h4v-1.4a1.7 1.7 0 1 1 3.4 0V19H16a2 2 0 0 0 2-2v-4z"/></symbol>
+    <symbol id="icon-user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="icon-shield-check" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="icon-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+    <symbol id="icon-smartphone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></symbol>
+    <symbol id="icon-refresh-cw" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></symbol>
+    <symbol id="icon-triangle-alert" viewBox="0 0 24 24"><path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="icon-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="icon-trash-2" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></symbol>
+    <symbol id="icon-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+    <symbol id="icon-circle-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+</svg>
+<canvas id="particleCanvas" aria-hidden="true" hidden></canvas>
+<div id="tickerTapeInner" hidden></div>
+<script>
+    window.omniTradeIcon = (name, size = 18) => {
+        const valid = new Set(['layout-dashboard','candlestick-chart','flask-conical','notebook-pen','user-round','circle-help','calendar-days','activity','file-chart-column','move-up-right','circle-dot','settings','newspaper','globe-2','library','circle-play','briefcase-business','folders','book-open','brain','mail','key-round','eye','eye-off','lock-keyhole','menu','x','sparkles','radio','bell','bell-off','zap','save','bot','clipboard-list','puzzle','shield-check','log-out','smartphone','download','refresh-cw','triangle-alert','circle-check','target','search','trash-2','circle','circle-info']);
+        const iconName = valid.has(name) ? name : 'circle-help';
+        return `<svg class="icon" width="${size}" height="${size}" style="width:${size}px;height:${size}px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#icon-${iconName}"></use></svg>`;
+    };
+</script>
 <div class="auth-gate" id="authGate">
     <div class="auth-card">
         <!-- Logo & Brand -->
         <div class="auth-logo-wrap">
-            <div class="auth-logo-icon" aria-hidden="true">📊</div>
+            <div class="auth-logo-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg></div>
             <span class="brand-name">OmniTrade AI</span>
-            <span class="brand-sub">Workspace Quantitativo</span>
+            <span class="brand-sub">Analisi e trading</span>
         </div>
 
         <!-- Tab switcher Login / Registrati -->
@@ -734,7 +787,7 @@
             <div class="auth-input-wrap">
                 <label class="auth-input-label" for="authEmail">Indirizzo Email</label>
                 <div style="position:relative;">
-                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);">✉️</span>
+                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mail"></use></svg></span>
                     <input type="email" id="authEmail" placeholder="tuaemail@esempio.com"
                            autocomplete="username" required aria-describedby="authMessaggio" style="padding-left:40px;">
                 </div>
@@ -744,11 +797,11 @@
             <div class="auth-input-wrap" id="authPasswordWrap">
                 <label class="auth-input-label" for="authPassword">Password</label>
                 <div style="position:relative;">
-                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);">🔑</span>
+                    <span class="input-icon" aria-hidden="true" style="top:50%; transform:translateY(-50%);"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-key-round"></use></svg></span>
                     <input type="password" id="authPassword" placeholder="Almeno 8 caratteri"
                            autocomplete="current-password" minlength="8" required aria-describedby="authMessaggio" style="padding-left:40px; padding-right:44px;">
                     <button class="input-icon-right" onclick="togglePasswordVisibility()" id="togglePwBtn"
-                            aria-label="Mostra password" aria-pressed="false" type="button"><span aria-hidden="true">👁</span></button>
+                            aria-label="Mostra password" aria-pressed="false" type="button"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-eye"></use></svg></span></button>
                 </div>
             </div>
 
@@ -776,120 +829,129 @@
 
         <!-- Security badge -->
         <div class="auth-security-badge">
-            <span class="lock-icon" aria-hidden="true">🔒</span>
+            <span class="lock-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-lock-keyhole"></use></svg></span>
             <span>Connessione TLS · Dati cifrati su Supabase</span>
         </div>
     </div>
 </div>
 
+<header class="market-bar" id="marketBar" aria-label="Dati di mercato">
+    <div class="market-bar-item" aria-label="Regime di mercato"><span class="market-bar-label">Regime</span><div class="market-bar-reading"><strong class="market-bar-value" id="marketBarRegime">—</strong><span class="market-bar-regime-status" id="marketBarRegimeStatus">—</span></div></div>
+    <div class="market-bar-item" aria-label="Indice VIX"><span class="market-bar-label">VIX</span><div class="market-bar-reading"><strong class="market-bar-value" id="marketBarVix">—</strong><span class="market-bar-change" id="marketBarVixChange">—</span></div></div>
+    <div class="market-bar-item" aria-label="Indice DXY"><span class="market-bar-label">DXY</span><div class="market-bar-reading"><strong class="market-bar-value" id="marketBarDxy">—</strong><span class="market-bar-change" id="marketBarDxyChange">—</span></div></div>
+    <div class="market-bar-item" aria-label="Rendimento US10Y"><span class="market-bar-label"><span class="market-bar-label-desktop">US10Y</span><span class="market-bar-label-mobile">10Y</span></span><div class="market-bar-reading"><strong class="market-bar-value" id="marketBarYield">—</strong><span class="market-bar-change" id="marketBarYieldChange">—</span></div></div>
+    <div class="market-bar-item" aria-label="Bitcoin"><span class="market-bar-label">BTC</span><div class="market-bar-reading"><strong class="market-bar-value" id="marketBarBtc">—</strong><span class="market-bar-change" id="marketBarBtcChange">—</span></div></div>
+    <time class="market-bar-time" id="marketBarTime" aria-label="Ora di aggiornamento">—</time>
+</header>
+
 <div class="mobile-topbar">
-    <button class="hamburger-btn" onclick="toggleSidebar()" aria-label="Apri menu">☰</button>
     <span class="brand-mobile">OmniTrade AI</span>
+    <button class="mobile-account" type="button" aria-label="Account" onclick="setWorkspace('account','account')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-user-round"></use></svg></button>
 </div>
+
+<div class="app-shell">
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar(false)"></div>
 
-<div class="sidebar" id="sidebarEl">
-    <button class="sidebar-close-btn" onclick="toggleSidebar(false)" aria-label="Chiudi menu">✕</button>
+<aside class="sidebar" id="sidebarEl">
+    <button class="sidebar-close-btn" onclick="toggleSidebar(false)" aria-label="Chiudi menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-x"></use></svg></button>
     <div class="brand">OmniTrade AI</div>
-    <div class="workspace-picker" aria-label="Aree di lavoro">
-        <p class="workspace-picker-label">Workspace</p>
+    <nav class="sidebar-menu primary-navigation" aria-label="Navigazione principale">
+        <button class="menu-item primary-nav-item active" type="button" data-area="oggi" onclick="setWorkspace('dashboard','dashboardHome')"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-layout-dashboard"></use></svg></span> Oggi</button>
+        <button class="menu-item primary-nav-item" type="button" data-area="mercato" onclick="setWorkspace('analysis','market-analysis')"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg></span> Mercato</button>
+        <button class="menu-item primary-nav-item" type="button" data-area="strategie" onclick="setWorkspace('backtest','builder')"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-flask-conical"></use></svg></span> Strategie</button>
+        <button class="menu-item primary-nav-item" type="button" data-area="diario" onclick="setWorkspace('performance','portafoglio')"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-notebook-pen"></use></svg></span> Diario</button>
+    </nav>
+    <div class="sidebar-account">
+        <button class="menu-item primary-nav-item" type="button" data-area="account" onclick="setWorkspace('account','account')"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-user-round"></use></svg></span> Account</button>
+        <div class="sidebar-foot">Strumento informativo, non è consulenza finanziaria.</div>
+    </div>
+    <div class="workspace-picker" aria-label="Aree legacy">
         <div class="workspace-picker-grid">
-            <button type="button" class="workspace-tab active" data-workspace="dashboard" onclick="setWorkspace('dashboard')"><span aria-hidden="true">⌂</span> Dashboard</button>
-            <button type="button" class="workspace-tab" data-workspace="macro" onclick="setWorkspace('macro')"><span aria-hidden="true">◷</span> Macro</button>
-            <button type="button" class="workspace-tab" data-workspace="analysis" onclick="setWorkspace('analysis')"><span aria-hidden="true">⌁</span> Analisi</button>
-            <button type="button" class="workspace-tab" data-workspace="backtest" onclick="setWorkspace('backtest')"><span aria-hidden="true">▤</span> Backtest</button>
-            <button type="button" class="workspace-tab" data-workspace="performance" onclick="setWorkspace('performance')"><span aria-hidden="true">↗</span> Performance</button>
-            <button type="button" class="workspace-tab" data-workspace="learning" onclick="setWorkspace('learning')"><span aria-hidden="true">◎</span> Learning</button>
-            <button type="button" class="workspace-tab" data-workspace="account" onclick="setWorkspace('account')"><span aria-hidden="true">⚙</span> Account</button>
+            <button type="button" class="workspace-tab active" data-workspace="dashboard" onclick="setWorkspace('dashboard')">Dashboard</button>
+            <button type="button" class="workspace-tab" data-workspace="macro" onclick="setWorkspace('macro')">Macro</button>
+            <button type="button" class="workspace-tab" data-workspace="analysis" onclick="setWorkspace('analysis')">Analisi</button>
+            <button type="button" class="workspace-tab" data-workspace="backtest" onclick="setWorkspace('backtest')">Backtest</button>
+            <button type="button" class="workspace-tab" data-workspace="performance" onclick="setWorkspace('performance')">Performance</button>
+            <button type="button" class="workspace-tab" data-workspace="learning" onclick="setWorkspace('learning')">Learning</button>
+            <button type="button" class="workspace-tab" data-workspace="account" onclick="setWorkspace('account')">Account</button>
         </div>
     </div>
-    <nav class="sidebar-menu" aria-label="Strumenti principali">
-        <p class="workspace-nav-label">Strumenti</p>
-        <button class="menu-item active" type="button" data-workspaces="dashboard" onclick="switchView('dashboardHome', this)"><span aria-hidden="true">⌂</span> Panoramica</button>
-        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('news', this)"><span aria-hidden="true">📰</span> Macro &amp; News</button>
-        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('regime', this)"><span aria-hidden="true">🌐</span> Market Regime</button>
-        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('market-analysis', this)"><span aria-hidden="true">📈</span> Analisi mercato</button>
-        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('volumetrica', this)"><span aria-hidden="true">📊</span> Flussi &amp; Order Book</button>
-        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('builder', this)"><span aria-hidden="true">🛠️</span> Strategy Builder</button>
-        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('marketplace', this)"><span aria-hidden="true">🏛️</span> Marketplace strategie</button>
-        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('dashboard', this)"><span aria-hidden="true">🧪</span> Backtest Lab</button>
-        <button class="menu-item" type="button" data-workspaces="backtest" onclick="apriSessionAnalysis(this)"><span aria-hidden="true">📈</span> Session Analysis</button>
-        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('papertrading', this)"><span aria-hidden="true">🎮</span> Paper Trading</button>
-        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('portafoglio', this)"><span aria-hidden="true">💼</span> Portfolio</button>
-        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('diario', this)"><span aria-hidden="true">🗂️</span> Journal &amp; Trader Memory</button>
-        <button class="menu-item" type="button" data-workspaces="learning" onclick="switchView('glossario', this)"><span aria-hidden="true">📚</span> Academy &amp; Glossario</button>
-        <button class="menu-item" type="button" data-workspaces="account" onclick="switchView('account', this)"><span aria-hidden="true">⚙</span> Profilo &amp; Dispositivi</button>
-        <button class="menu-item" type="button" data-workspaces="account" onclick="switchView('integrations', this)"><span aria-hidden="true">🔌</span> Integrazioni</button>
+    <nav class="sidebar-menu legacy-navigation" aria-label="Navigazione strumenti legacy">
+        <button class="menu-item active" type="button" data-workspaces="dashboard" onclick="switchView('dashboardHome', this)">Panoramica</button>
+        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('news', this)">Macro &amp; News</button>
+        <button class="menu-item" type="button" data-workspaces="macro" onclick="switchView('regime', this)">Market Regime</button>
+        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('market-analysis', this)">Analisi mercato</button>
+        <button class="menu-item" type="button" data-workspaces="analysis" onclick="switchView('volumetrica', this)">Flussi &amp; Order Book</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('builder', this)">Strategy Builder</button>
+        <button class="menu-item" id="navMarketplace" type="button" data-workspaces="backtest" onclick="switchView('marketplace', this)">Marketplace strategie</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('dashboard', this)">Backtest Lab</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="apriSessionAnalysis(this)">Session Analysis</button>
+        <button class="menu-item" type="button" data-workspaces="backtest" onclick="switchView('papertrading', this)">Paper Trading</button>
+        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('portafoglio', this)">Portfolio</button>
+        <button class="menu-item" type="button" data-workspaces="performance" onclick="switchView('diario', this)">Journal &amp; Trader Memory</button>
+        <button class="menu-item" type="button" data-workspaces="learning" onclick="switchView('glossario', this)">Academy &amp; Glossario</button>
+        <button class="menu-item" type="button" data-workspaces="account" onclick="switchView('account', this)">Profilo &amp; Dispositivi</button>
+        <button class="menu-item" id="navIntegrations" type="button" data-workspaces="account" onclick="switchView('integrations', this)">Integrazioni</button>
     </nav>
-    <div class="sidebar-foot">
-        Workspace personale · Dati sincronizzati in sicurezza
-    </div>
-</div>
+</aside>
 
 <main class="workspace" id="main" tabindex="-1">
-    <div class="ticker-tape-wrap">
-        <div class="tradingview-widget-container">
-            <div class="tradingview-widget-container__widget" id="tickerTapeInner"></div>
-        </div>
-        <p class="placeholder-text" style="font-size:11px; text-align:center; margin:4px 0 6px 0;">ⓘ Widget TradingView: copertura e aggiornamento sono gestiti dal provider. DXY, VIX e US10Y possono usare simboli equivalenti; verifica la fonte prima di operare.</p>
-    </div>
 
     <!-- DASHBOARD -->
     <div id="view-dashboardHome" class="view-content active">
         <div class="home-hero">
             <div>
-                <p class="workspace-picker-label">Trading Operating System</p>
-                <h1>La tua giornata di trading</h1>
-                <p class="placeholder-text" style="margin:6px 0 0;">Mercato, portafoglio e prossime azioni in un unico punto.</p>
+                <h1 id="todayHeading">Oggi</h1>
+                <p class="placeholder-text" style="margin:6px 0 0;">Riepilogo di mercato e portafoglio.</p>
             </div>
-            <button class="btn-refresh" type="button" onclick="calcolaMarketRegime()">↻ Aggiorna contesto mercato</button>
+            <button class="btn-refresh" type="button" onclick="calcolaMarketRegime()">Aggiorna contesto</button>
         </div>
-        <div class="home-summary-grid">
-            <section class="panel">
-                <div class="toolbar" style="margin-bottom:8px;">
-                    <h2 style="border:0; padding:0; margin:0;">🌐 Market Regime</h2>
-                    <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','regime')">Dettagli</button>
+        <div class="home-kpi-grid home-summary-kpis">
+            <div class="home-kpi-item"><div class="kpi-label">Saldo</div><div class="kpi-value" id="homeKpiSaldo">—</div></div>
+            <div class="home-kpi-item"><div class="kpi-label">P&amp;L realizzato</div><div class="kpi-value" id="homeKpiPnl">—</div></div>
+            <div class="home-kpi-item"><div class="kpi-label">Posizioni aperte</div><div class="kpi-value" id="homeKpiOpenPositions">—</div></div>
+            <div class="home-kpi-item home-regime-kpi">
+                <div class="kpi-label">Regime di mercato</div>
+                <div class="home-regime-value"><span class="kpi-value" id="homeRegimeScore">—</span><strong id="homeRegimeTitle">In attesa dei dati</strong></div>
+                <p class="placeholder-text" id="homeRegimeStatus">Il punteggio richiede almeno tre fonti disponibili.</p>
+                <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','regime')">Dettagli</button>
+            </div>
+        </div>
+        <div hidden aria-hidden="true">
+            <span id="homeKpiWinrate">—</span>
+            <span id="homeKpiProfitFactor">—</span>
+            <span id="homeKpiDrawdown">—</span>
+        </div>
+        <p class="placeholder-text home-portfolio-status" id="homePortfolioStatus">Caricamento statistiche del portafoglio…</p>
+        <div class="home-briefing-events-grid">
+            <section class="panel home-briefing-panel">
+                <div class="toolbar">
+                    <div><h2>Briefing AI</h2><p class="placeholder-text">Sintesi di mercato e portafoglio.</p></div>
+                    <button class="btn-main" id="btnTodayBriefing" type="button" onclick="generaBriefingGiornaliero({force:true})">Rigenera</button>
                 </div>
-                <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
-                    <div class="regime-score" id="homeRegimeScore">—</div>
-                    <div><strong id="homeRegimeTitle">In attesa dei dati</strong><p class="placeholder-text" id="homeRegimeStatus" style="margin:4px 0 0;">Il punteggio richiede dati aggiornati da tutte le fonti.</p></div>
-                </div>
+                <div class="output-box home-briefing-output" id="todayBriefingOutput" role="status" aria-live="polite"><p class="placeholder-text">Nessun briefing oggi. Generalo per ricevere un riepilogo di mercato e portafoglio.</p></div>
             </section>
-            <section class="panel">
-                <div class="toolbar" style="margin-bottom:8px;">
-                    <h2 style="border:0; padding:0; margin:0;">🗓️ Eventi macro</h2>
+            <section class="panel home-events-panel">
+                <div class="toolbar">
+                    <h2>Prossimi eventi</h2>
                     <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','news')">Apri calendario</button>
                 </div>
                 <div class="tv-chart-wrap" id="homeMacroCalendar" style="height:300px;"></div>
-                <p class="placeholder-text" style="margin:8px 0 0;">Calendario economico TradingView; orari e disponibilità dipendono dalla fonte.</p>
+                <p class="placeholder-text">Calendario economico TradingView; orari e disponibilità dipendono dalla fonte.</p>
             </section>
         </div>
-        <section class="panel" style="margin-top:14px;">
-            <div class="toolbar" style="margin-bottom:8px;">
-                <h2 style="border:0; padding:0; margin:0;">💼 Portfolio Snapshot</h2>
-                <button class="btn-refresh" type="button" onclick="apriWorkspace('performance','portafoglio')">Apri portfolio</button>
+        <section class="home-open-positions" aria-labelledby="homeOpenPositionsTitle">
+            <div class="toolbar">
+                <h2 id="homeOpenPositionsTitle">Posizioni aperte</h2>
+                <button class="btn-refresh" type="button" onclick="apriWorkspace('performance','portafoglio')">Vai al Diario</button>
             </div>
-            <div class="home-kpi-grid">
-                <div class="home-kpi-item"><div class="kpi-label">Saldo</div><div class="kpi-value" id="homeKpiSaldo">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">P&amp;L</div><div class="kpi-value" id="homeKpiPnl">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="homeKpiWinrate">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Profit Factor</div><div class="kpi-value" id="homeKpiProfitFactor">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Max DD ($)</div><div class="kpi-value" id="homeKpiDrawdown">—</div></div>
-            </div>
-            <p class="placeholder-text" id="homePortfolioStatus" style="margin:10px 0 0;">Caricamento statistiche portfolio…</p>
+            <div id="homeOpenPositionsWrap"><div class="skeleton" style="height:100px;"></div></div>
         </section>
-        <section class="panel" style="margin-top:14px;">
-            <div class="toolbar" style="margin-bottom:8px;">
-                <div><h2 style="border:0; padding:0; margin:0;">🧠 Today Briefing AI</h2><p class="placeholder-text" style="margin:5px 0 0;">Si aggiorna una volta al giorno usando i dati disponibili nel tuo account; puoi rigenerarlo quando vuoi. Il testo viene elaborato dal provider AI configurato e salvato nel tuo account.</p></div>
-                <button class="btn-main" id="btnTodayBriefing" type="button" onclick="generaBriefingGiornaliero({force:true})">Rigenera briefing</button>
-            </div>
-            <div class="output-box" id="todayBriefingOutput" role="status" aria-live="polite"><p class="placeholder-text">Il briefing non è stato ancora generato oggi.</p></div>
-        </section>
-        <section class="panel" style="margin-top:20px;" aria-labelledby="dailyFocusTitle">
+        <section class="panel home-next-steps" id="homeNextSteps" hidden aria-labelledby="dailyFocusTitle">
             <div class="toolbar">
                 <div>
-                    <h2 id="dailyFocusTitle" style="border:0; padding:0; margin:0;">Da dove vuoi iniziare?</h2>
-                    <p class="placeholder-text" style="margin:5px 0 0;">Scegli un obiettivo per vedere pochi passi pertinenti. Tutti i workspace e gli strumenti restano sempre accessibili.</p>
+                    <h2 id="dailyFocusTitle">Prossimi passi</h2>
+                    <p class="placeholder-text">Scegli un obiettivo per aprire le funzioni utili.</p>
                 </div>
                 <div class="form-group" style="min-width:min(100%,260px); margin:0;">
                     <label for="homeFocusGoal">Focus di oggi</label>
@@ -910,16 +972,27 @@
     <div id="view-portafoglio" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; padding:0; margin:0 0 6px 0;">💼 Portafoglio</h2>
-                <p class="placeholder-text" style="margin:0;">Modalità Reale: registro manuale, non sincronizzato con un broker. Modalità Demo: saldo virtuale per testare strategie senza rischio.</p>
+                <h1>Diario</h1>
+                <p class="placeholder-text" style="margin:4px 0 0;">Posizioni, storico e risultati del tuo account.</p>
             </div>
-            <div class="segmented" id="segmentedModalita">
-                <button class="active" onclick="impostaModalita('reale', this)">🟢 Reale</button>
-                <button onclick="impostaModalita('demo', this)">🧪 Demo</button>
+            <div class="segmented segmented-modalita" id="segmentedModalita" aria-label="Modalità del Diario">
+                <button class="active" type="button" data-mode="reale" aria-pressed="true" onclick="impostaModalita('reale', this)">Reale</button>
+                <button type="button" data-mode="demo" aria-pressed="false" onclick="impostaModalita('demo', this)">Demo</button>
             </div>
         </div>
+        <div class="toolbar diary-actions">
+            <nav class="diary-tabs" role="tablist" aria-label="Sezioni del Diario">
+                <button id="diaryTabPositions" type="button" role="tab" data-diary-tab="positions" aria-selected="true" aria-controls="diaryPanelPositions" onclick="selezionaSchedaDiario('positions')">Posizioni</button>
+                <button id="diaryTabHistory" type="button" role="tab" data-diary-tab="history" aria-selected="false" aria-controls="diaryPanelHistory" onclick="selezionaSchedaDiario('history')">Storico</button>
+                <button id="diaryTabJournal" type="button" role="tab" data-diary-tab="journal" aria-selected="false" aria-controls="view-diario" onclick="selezionaSchedaDiario('journal')">Journal</button>
+                <button id="diaryTabStatistics" type="button" role="tab" data-diary-tab="statistics" aria-selected="false" aria-controls="diaryPanelStatistics" onclick="selezionaSchedaDiario('statistics')">Statistiche</button>
+            </nav>
+            <button class="btn-main" type="button" onclick="apriFormNuovaPosizione()">Nuovo trade</button>
+        </div>
+        <p class="diary-demo-banner" id="diaryDemoBanner" hidden>Modalità demo: saldo virtuale, nessun ordine reale.</p>
         <p class="source-disclosure" data-source-disclosure="portfolio-prices"></p>
 
+        <section class="diary-panel" id="diaryPanelStatistics" data-diary-panel="statistics" role="tabpanel" aria-labelledby="diaryTabStatistics" hidden>
         <section class="panel portfolio-metrics-panel" aria-labelledby="portfolioMetricsTitle">
             <h2 id="portfolioMetricsTitle">Performance snapshot</h2>
             <div class="portfolio-metrics-grid">
@@ -939,10 +1012,14 @@
             <h2>Curva Equity</h2>
             <div style="height:260px;"><canvas id="equityCanvas" role="img" aria-label="Grafico della curva di equity"></canvas></div>
         </div>
+        </section>
 
+        <section class="diary-panel" id="diaryPanelPositions" data-diary-panel="positions" role="tabpanel" aria-labelledby="diaryTabPositions">
         <div class="dashboard-grid" style="margin-top:20px;">
-            <div class="panel">
-                <h2>Nuovo Movimento</h2>
+            <details class="capital-movement">
+                <summary>Movimento di capitale</summary>
+                <div>
+                <h2>Deposito o prelievo</h2>
                 <div class="form-group">
                     <label for="movTipo">Tipo</label>
                     <select id="movTipo"><option value="deposito">Deposito</option><option value="prelievo">Prelievo</option></select>
@@ -956,10 +1033,13 @@
                     <input type="text" id="movNota" placeholder="es. Bonifico da banca">
                 </div>
                 <button class="btn-main" onclick="registraMovimento()">Registra Movimento</button>
-            </div>
+                </div>
+            </details>
 
-            <div class="panel">
-                <h2>Apri Posizione</h2>
+            <details class="position-entry" id="positionEntryDetails">
+                <summary>Nuova posizione</summary>
+                <div>
+                <h2>Dettagli della posizione</h2>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="posTicker">Ticker</label>
@@ -984,26 +1064,28 @@
                     <label for="posPrezzo">Prezzo di Ingresso</label>
                     <div style="display:flex; gap:8px;">
                         <input type="number" id="posPrezzo" step="any" min="0" placeholder="0.00" style="flex:1;">
-                        <button class="btn-sec" style="width:auto; padding:12px 16px;" onclick="prendiPrezzoLive('posPrezzo','posTicker')" title="Prendi prezzo live">📡</button>
+                        <button class="btn-sec" style="width:auto; padding:12px 16px;" onclick="prendiPrezzoLive('posPrezzo','posTicker')" title="Prendi prezzo live"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-radio"></use></svg></button>
                     </div>
                 </div>
                 <div class="form-group">
                     <label for="posNota">Nota (opzionale)</label>
                     <input type="text" id="posNota" placeholder="Setup, motivazione dell'ingresso...">
                 </div>
-                <button class="btn-main" onclick="registraApertura()">Apri Posizione</button>
-            </div>
+                <button class="btn-main" onclick="registraApertura()">Salva posizione</button>
+                </div>
+            </details>
         </div>
 
-        <div class="panel" style="margin-top:20px;">
-            <h2>Posizioni Aperte</h2>
+        <section class="home-open-positions" aria-labelledby="portfolioOpenPositionsTitle">
+            <h2 id="portfolioOpenPositionsTitle">Posizioni aperte</h2>
             <div id="posizioniAperteWrap"><div class="skeleton" style="height:100px;"></div></div>
-        </div>
+        </section>
+        </section>
 
-        <div class="panel" style="margin-top:20px;">
+        <section class="diary-panel" id="diaryPanelHistory" data-diary-panel="history" role="tabpanel" aria-labelledby="diaryTabHistory" hidden>
             <h2>Storico</h2>
             <div id="storicoWrap"><div class="skeleton" style="height:140px;"></div></div>
-        </div>
+        </section>
     </div>
 
     <!-- MARKET ANALYSIS WORKSPACE -->
@@ -1017,7 +1099,7 @@
         </div>
         <div class="form-row" style="align-items:flex-end; max-width:620px;">
             <div class="form-group">
-                <label for="marketAnalysisAsset">Asset selezionato per Flow Score e AI Analysis</label>
+                <label for="marketAnalysisAsset">Asset da analizzare</label>
                 <input id="marketAnalysisAsset" type="text" list="tickerSuggestions" value="BTC-USD" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="off" onchange="aggiornaFlowScore({refreshOrderBook:true})">
             </div>
         </div>
@@ -1039,20 +1121,20 @@
                 Apri il Copilot globale con una richiesta contestuale.
             </button>
         </div>
-        <section class="panel" style="margin-top:16px;" aria-labelledby="flowScoreTitle">
+        <section class="panel" id="flowScorePanel" style="margin-top:16px;" aria-labelledby="flowScoreTitle">
             <div class="toolbar">
                 <div>
-                    <h2 id="flowScoreTitle" style="border:0; padding:0; margin:0;">📊 Flow Score</h2>
+                    <h2 id="flowScoreTitle" style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Flow Score</h2>
                     <p class="placeholder-text" style="margin:5px 0 0;">Sintesi descrittiva di VWAP, volume OHLCV, order book disponibile e Market Regime. Non è un segnale operativo.</p>
                 </div>
-                <button class="btn-refresh" type="button" onclick="aggiornaFlowScore({refreshOrderBook:true})">↻ Aggiorna score</button>
+                <button class="btn-refresh" type="button" onclick="aggiornaFlowScore({refreshOrderBook:true})"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna score</button>
             </div>
             <div id="flowScoreOutput" role="status" aria-live="polite"><p class="placeholder-text">Caricamento delle fonti disponibili…</p></div>
         </section>
         <section class="panel" style="margin-top:16px;" aria-labelledby="marketAiAnalysisTitle">
             <div class="toolbar">
                 <div>
-                    <h2 id="marketAiAnalysisTitle" style="border:0; padding:0; margin:0;">✨ AI Analysis</h2>
+                    <h2 id="marketAiAnalysisTitle" style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> AI Analysis</h2>
                     <p class="placeholder-text" style="margin:5px 0 0;">Analisi contestuale di asset, regime, VWAP e flussi disponibili; i dati mancanti vengono dichiarati.</p>
                 </div>
                 <button class="btn-main" id="btnMarketAIAnalysis" type="button" onclick="generaAIAnalisiMercato()">Analizza contesto</button>
@@ -1066,7 +1148,7 @@
     <!-- VOLUMETRICA -->
     <div id="view-volumetrica" class="view-content">
         <div class="panel" style="margin-bottom:20px;">
-            <h2>📊 Volumetrica &amp; Analisi Tecnica</h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Volumetrica &amp; Analisi Tecnica</h2>
             <p class="source-disclosure" data-source-disclosure="binance"></p>
             <p class="source-disclosure" data-source-disclosure="tradingview"></p>
             <div class="form-row">
@@ -1075,7 +1157,7 @@
                     <input type="text" id="volTicker" list="tickerSuggestions" value="BTC-USD" spellcheck="false" autocapitalize="off">
                 </div>
                 <div class="form-group" style="display:flex; align-items:flex-end;">
-                    <button class="btn-main" onclick="caricaVolumetrica()" style="margin:0;">📡 Aggiorna Volumetrica</button>
+                    <button class="btn-main" onclick="caricaVolumetrica()" style="margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-radio"></use></svg> Aggiorna Volumetrica</button>
                 </div>
             </div>
         </div>
@@ -1097,7 +1179,7 @@
         </div>
 
         <div class="panel" id="orderBookPanel" style="margin-top:20px; display:none;">
-            <h2>📖 Order Book Live (Binance) — <span id="orderBookSymbolLabel"></span></h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-book-open"></use></svg> Order Book Live (Binance) — <span id="orderBookSymbolLabel"></span></h2>
             <p class="placeholder-text" style="margin-bottom:10px;">Dati reali dalle API pubbliche di Binance, aggiornati ogni pochi secondi. Disponibile solo per coppie crypto quotate su Binance.</p>
             <div class="kpi-grid" id="volumeStatsWrap" style="margin-bottom:16px;"></div>
             <div id="orderBookWrap"><div class="skeleton" style="height:180px;"></div></div>
@@ -1112,17 +1194,17 @@
     <div id="view-news" class="view-content">
         <!-- CENTRO NOTIFICHE -->
         <div class="panel" style="margin-bottom:25px; width: 100%;">
-            <h2>🔔 Web Push — dispositivi e categorie</h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bell"></use></svg> Web Push — dispositivi e categorie</h2>
             <p class="placeholder-text" style="margin-bottom:15px;">Le notifiche Push arrivano anche con sito o PWA chiusi, quando il browser e il sistema operativo consentono la consegna. Su iPhone/iPad devi aggiungere questa app alla schermata Home (iOS/iPadOS 16.4+). Attiva ogni dispositivo e scegli le categorie separatamente.</p>
             <p class="push-category-hint">Una casella verde con spunta è attiva. Le preferenze si salvano automaticamente. Per il test, attiva la categoria <strong>Sistema</strong> su almeno un dispositivo attivo. Se il provider rifiuta la chiave VAPID, rinnova la subscription da ciascun dispositivo.</p>
             <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-                <button id="btnPushDeviceToggle" class="btn-main" onclick="gestisciToggleNotifichePush()" disabled>🔔 Attiva su questo dispositivo</button>
+                <button id="btnPushDeviceToggle" class="btn-main" onclick="gestisciToggleNotifichePush()" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bell"></use></svg> Attiva su questo dispositivo</button>
                 <button id="btnPushTest" class="btn-sec" onclick="inviaNotificaTest()" disabled>Invia push di test</button>
-                <button class="btn-refresh" onclick="controllaStatoPushNotifiche()">↻ Aggiorna dispositivi</button>
+                <button class="btn-refresh" onclick="controllaStatoPushNotifiche()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna dispositivi</button>
             </div>
             <p id="pushPermissionStatus" class="placeholder-text" role="status" aria-live="polite"></p>
             <div id="pushDevicesList" style="display:grid; gap:12px;"></div>
-            <hr style="border-color:var(--border-color); margin:18px 0;">
+            <hr style="border-color:var(--line); margin:18px 0;">
             <h3 style="margin:0 0 6px;">Avvisi nella pagina News</h3>
             <p class="placeholder-text" style="margin:0 0 15px;">Parole chiave e suono si applicano solo al polling mentre la pagina è aperta; non sostituiscono le categorie Web Push.</p>
             <div class="form-row">
@@ -1145,27 +1227,27 @@
 
         <div class="toolbar">
             <div>
-                <h2 style="border:none; padding:0; margin:0 0 6px 0;">📰 News di Mercato in Tempo Reale</h2>
+                <h2 style="border:none; padding:0; margin:0 0 6px 0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-newspaper"></use></svg> News di Mercato in Tempo Reale</h2>
                 <p class="placeholder-text" style="margin:0;">Feed ufficiale TradingView — si riaggancia automaticamente ogni 60 secondi. Ultimo aggiornamento: <span id="newsUltimoAggiornamento">-</span></p>
             </div>
-            <button class="btn-refresh" onclick="caricaNewsECalendario()">↻ Aggiorna ora</button>
+            <button class="btn-refresh" onclick="caricaNewsECalendario()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna ora</button>
         </div>
         <div class="tv-chart-wrap" style="height:480px;" id="tvNewsTimeline"></div>
         <p class="source-disclosure" data-source-disclosure="tradingview"></p>
 
         <div class="toolbar" style="margin-top:30px;">
             <div>
-                <h2 style="border:none; padding:0; margin:0 0 6px 0;">🌐 Titoli da Investing.com</h2>
+                <h2 style="border:none; padding:0; margin:0 0 6px 0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-globe-2"></use></svg> Titoli da Investing.com</h2>
                 <p class="placeholder-text" style="margin:0;">Feed RSS ufficiale di Investing.com (titolo + link all'articolo originale) — si riaggancia ogni 60 secondi. Ultimo aggiornamento: <span id="investingUltimoAggiornamento">-</span></p>
             </div>
             <div style="display:flex; gap:10px; align-items:center;">
-                <button class="btn-refresh" onclick="caricaHeadlineInvesting()">↻ Aggiorna ora</button>
+                <button class="btn-refresh" onclick="caricaHeadlineInvesting()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna ora</button>
             </div>
         </div>
         <div class="panel" id="investingNewsWrap"><div class="skeleton" style="height:200px;"></div></div>
         <p class="source-disclosure" data-source-disclosure="investing-rss"></p>
 
-        <h2 style="margin-top:30px; border:none;">🗓️ Calendario Economico</h2>
+        <h2 style="margin-top:30px; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar-days"></use></svg> Calendario Economico</h2>
         <p class="placeholder-text" style="margin-bottom:16px;">Eventi macro reali (tassi, inflazione, occupazione...) con impatto atteso sul mercato.</p>
         <div class="tv-chart-wrap" style="height:480px;" id="tvEconCalendar"></div>
         <p class="source-disclosure" data-source-disclosure="tradingview-calendar"></p>
@@ -1175,19 +1257,17 @@
     <!-- DASHBOARD ANALISI VWAP -->
     <div id="view-dashboard" class="view-content">
         <div class="toolbar">
-            <div><p class="workspace-picker-label">Ricerca quantitativa</p><h1 style="margin:0;">Backtest Lab</h1><p class="placeholder-text" style="margin:5px 0 0;">Asset → timeframe → strategia → sessione → risultati. I risultati sono simulazioni storiche, non previsioni.</p></div>
+            <div><h1 style="margin:0;">Backtest Lab</h1><p class="placeholder-text" style="margin:5px 0 0;">Configura il test e interpreta risultati storici, non previsioni.</p></div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="switchView('dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
+        <nav class="strategy-stepper" aria-label="Fasi della strategia">
+            <button type="button" data-strategy-step="rules" onclick="apriPassoStrategia('rules')"><span class="strategy-step-number">1</span> Regole</button>
+            <button type="button" data-strategy-step="test" aria-current="step" onclick="apriPassoStrategia('test')"><span class="strategy-step-number">2</span> Test</button>
+            <button type="button" data-strategy-step="results" onclick="apriPassoStrategia('results')"><span class="strategy-step-number">3</span> Risultati</button>
         </nav>
         <p class="source-disclosure" data-source-disclosure="yahoo"></p>
         <div class="dashboard-grid">
             <div class="panel">
-                <h2>1 · Configura il test</h2>
+                <h2>Parametri del test</h2>
                 <div class="form-group">
                     <label for="ticker">Asset (ticker Yahoo Finance, es. BTC-USD, AAPL, ^GSPC, EURUSD=X)</label>
                     <input type="text" id="ticker" list="tickerSuggestions" value="BTC-USD" placeholder="Scrivi un ticker qualsiasi…" autocomplete="off" spellcheck="false" autocapitalize="off">
@@ -1220,7 +1300,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="sessionFilter">Filtro Sessione (Session Engine)</label>
+                        <label for="sessionFilter">Sessione</label>
                         <select id="sessionFilter" onchange="toggleCustomBacktestSession()">
                             <option value="ALL" selected>Tutte le Sessioni (24h)</option>
                             <option value="TOKYO">Tokyo (09:00–15:30, Asia/Tokyo)</option>
@@ -1235,7 +1315,7 @@
                         <div class="form-group"><label for="customSessionEnd">Fine sessione</label><input id="customSessionEnd" type="time" value="16:00"></div>
                     </div>
                     <div class="form-group">
-                        <label for="costiOperativi">Costi stimati per lato</label>
+                        <label for="costiOperativi">Costi di esecuzione per lato</label>
                         <select id="costiOperativi">
                             <option value="0.0">Nessun costo</option>
                             <option value="0.05" selected>Commissioni + slippage 0.05%</option>
@@ -1245,32 +1325,32 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="soglia">Soglia VWAP (%) — valore libero</label>
+                        <label for="soglia">Soglia VWAP (%)</label>
                         <input type="number" id="soglia" value="1.5" step="0.1" min="0">
                     </div>
                     <div class="form-group">
-                        <label for="rr">Risk/Reward — valore libero</label>
+                        <label for="rr">Risk/Reward</label>
                         <input type="number" id="rr" value="2.0" step="0.1" min="0.1">
                     </div>
                 </div>
                 <div class="form-group" style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
                     <input type="checkbox" id="esameCoscienza" style="width:20px; height:20px; margin:0; cursor:pointer;" checked>
-                    <label for="esameCoscienza" style="margin:0; cursor:pointer; font-weight: 600; color: var(--primary);">🧠 Abilita Esame di Coscienza dell'AI (Analisi Macro)</label>
+                    <label for="esameCoscienza" style="margin:0; cursor:pointer; font-weight: 500; color: var(--accent);"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-brain"></use></svg> Analisi macro AI (facoltativa)</label>
                 </div>
                 <div class="form-row">
                     <div class="form-group"><label for="backtestRiskPerTrade">Rischio simulato per trade (%)</label><input type="number" id="backtestRiskPerTrade" value="1" min="0.1" max="10" step="0.1"></div>
                     <div class="form-group"><label for="backtestHorizon">Orizzonte Monte Carlo (trade)</label><input type="number" id="backtestHorizon" value="250" min="25" max="2000" step="25"></div>
                 </div>
                 <div class="btn-group">
-                    <button class="btn-main" onclick="lanciaAzione('analisi')">⚡ GENERA ANALISI COMPLETA</button>
-                    <button class="btn-sec" onclick="lanciaAzione('backtest')">📊 AVVIA BACKTEST MATEMATICO</button>
-                    <button class="btn-save" id="btnSalva" onclick="lanciaAzione('salva')" disabled>💾 ARCHIVIA NEL DIARIO CLOUD</button>
+                    <button class="btn-main" onclick="lanciaAzione('analisi')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Analizza contesto</button>
+                    <button class="btn-sec" onclick="lanciaAzione('backtest')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Esegui backtest</button>
+                    <button class="btn-save" id="btnSalva" onclick="lanciaAzione('salva')" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> Salva nel Journal</button>
                 </div>
                 <p class="placeholder-text" style="margin-top:14px; font-size:12px;">Il backtest usa candele OHLCV storiche Yahoo Finance. Il VWAP è stimato usando (massimo + minimo + chiusura) / 3 per candela, non dati tick; feed e ritardi dipendono dalla fonte, i risultati non garantiscono performance future.</p>
             </div>
 
             <div class="panel" id="sessionAnalysisResults">
-                <h2>Session Analysis · Metriche e risultati</h2>
+                <h2>Risultati e analisi di sessione</h2>
                 <div class="kpi-grid">
                     <div class="kpi-card">
                         <div class="kpi-label">Ultimo Prezzo</div>
@@ -1293,7 +1373,7 @@
         <div class="panel" style="margin-top:20px;">
             <div class="toolbar" style="margin-bottom:12px;">
                 <h2 style="border:none; padding:0; margin:0;">Grafici prezzo, VWAP e backtest</h2>
-                <button class="btn-refresh" type="button" onclick="aggiornaGraficiVWAP({force:true})" aria-label="Aggiorna grafici">↻ Aggiorna</button>
+                <button class="btn-refresh" type="button" onclick="aggiornaGraficiVWAP({force:true})" aria-label="Aggiorna grafici"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna</button>
             </div>
             <p class="placeholder-text" id="vwapDataStatus" role="status" aria-live="polite">
                 Fonte: Yahoo Finance. Il VWAP è una stima OHLCV, non un calcolo trade-by-trade. I dati possono essere ritardati; aggiornamento ogni 60 secondi mentre questa scheda è aperta.
@@ -1351,49 +1431,51 @@
     <div id="view-builder" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;">🛠️ Strategy Builder (Visual Rules &amp; AI Generator)</h2>
-                <p class="placeholder-text" style="margin:4px 0 0 0;">Costruisci, clona, testa e valida matematicamente le tue strategie senza scrivere codice.</p>
+                <h1>Strategie</h1>
+                <p class="placeholder-text" style="margin:4px 0 0 0;">Definisci regole, esegui test e confronta i risultati.</p>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="btn-sec" onclick="esportaStrategiaJSON()">📥 Esporta JSON</button>
-                <button class="btn-main" onclick="salvaOAggiornaStrategia()">💾 Salva Strategia</button>
+                <button class="btn-sec" type="button" onclick="esportaStrategiaJSON()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-download"></use></svg> Esporta</button>
+                <button class="btn-main" type="button" onclick="salvaOAggiornaStrategia()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-save"></use></svg> Salva strategia</button>
             </div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
+        <nav class="strategy-stepper" aria-label="Fasi della strategia">
+            <button type="button" data-strategy-step="rules" aria-current="step" onclick="apriPassoStrategia('rules')"><span class="strategy-step-number">1</span> Regole</button>
+            <button type="button" data-strategy-step="test" onclick="apriPassoStrategia('test')"><span class="strategy-step-number">2</span> Test</button>
+            <button type="button" data-strategy-step="results" onclick="apriPassoStrategia('results')"><span class="strategy-step-number">3</span> Risultati</button>
         </nav>
 
-        <div class="panel" style="margin-bottom:14px;">
-            <h2>Le mie strategie salvate</h2>
-            <div class="form-row">
-                <div class="form-group"><label for="savedStrategiesSelect">Carica dal tuo archivio</label><select id="savedStrategiesSelect" onchange="caricaVersioniStrategia()"><option value="">Caricamento strategie personali…</option></select></div>
-                <div class="form-group" style="align-self:end;"><button class="btn-sec" type="button" onclick="caricaStrategiaSelezionata()">Carica strategia</button></div>
-            </div>
+        <div class="strategy-layout">
+        <aside class="panel strategy-library" aria-labelledby="savedStrategiesTitle">
+            <h2 id="savedStrategiesTitle">Strategie salvate</h2>
+            <p class="placeholder-text">Seleziona una strategia per caricarla o rivederne una versione.</p>
+            <ul class="strategy-library-list" id="savedStrategiesList" aria-label="Elenco delle strategie salvate">
+                <li class="placeholder-text">Caricamento strategie personali…</li>
+            </ul>
+            <select id="savedStrategiesSelect" hidden onchange="caricaVersioniStrategia(); aggiornaStrategieSelezionate()"><option value="">Caricamento strategie personali…</option></select>
+            <button class="btn-sec" type="button" onclick="caricaStrategiaSelezionata()">Carica strategia</button>
             <div class="form-row">
                 <div class="form-group"><label for="savedStrategyVersionSelect">Cronologia versioni</label><select id="savedStrategyVersionSelect"><option value="">Seleziona prima una strategia</option></select></div>
                 <div class="form-group" style="align-self:end;"><button class="btn-sec" type="button" onclick="caricaVersioneStrategiaSelezionata()">Carica versione selezionata</button></div>
             </div>
             <p class="placeholder-text" id="builderLibraryStatus" style="margin:0;">Ogni salvataggio crea una versione immutabile.</p>
-        </div>
+        </aside>
 
-        <div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="strategy-main">
+        <div class="dashboard-grid">
             <!-- AI GENERATOR -->
             <div class="panel">
-                <h2>🤖 AI Strategy Builder (Prompt -> Struttura)</h2>
-                <p class="placeholder-text" style="font-size:12px; margin-bottom:12px;">Descrivi la tua idea di trading in linguaggio naturale. L'AI estrarrà le regole logiche IF/THEN e imposterà il backtest.</p>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bot"></use></svg> Descrivi la strategia</h2>
+                <p class="placeholder-text" style="font-size:12px; margin-bottom:12px;">Genera una bozza di regole IF/THEN da rivedere prima del test.</p>
                 <div class="form-group">
                     <textarea id="aiBuilderPrompt" aria-label="Descrizione della strategia da generare" rows="3" style="width:100%; resize:vertical;" placeholder="Es: Voglio una strategia di Mean Reversion su BTC-USD a 15 minuti. Entra se il prezzo devia del 1.5% dal VWAP con assorbimento volumetrico durante la sessione di Londra…"></textarea>
                 </div>
-                <button class="btn-main" id="btnGeneraStrategiaAI" onclick="generaStrategiaConAI()" style="width:100%;">⚡ Genera Strategia Strutturata</button>
+                <button class="btn-sec" id="btnGeneraStrategiaAI" type="button" onclick="generaStrategiaConAI()" style="width:100%;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Genera regole</button>
             </div>
 
             <!-- ANAGRAFICA STRATEGIA -->
             <div class="panel">
-                <h2>📋 Parametri Generali Strategia</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg> Dettagli strategia</h2>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="stratNome">Nome Strategia</label>
@@ -1425,9 +1507,9 @@
                     </div>
                 </div>
                 <div class="form-group"><label for="stratDescrizione">Descrizione e note</label><textarea id="stratDescrizione" rows="2" style="width:100%; resize:vertical;" placeholder="Obiettivo, regole e limiti della strategia"></textarea></div>
-                <label class="push-category-option" style="display:inline-flex; margin:0 0 8px; padding:8px 10px;">
+                <label id="marketplaceShareOption" class="push-category-option" style="display:inline-flex; margin:0 0 8px; padding:8px 10px;">
                     <input type="checkbox" id="stratPublic">
-                    Condividi pubblicamente nel Marketplace
+                    Condividi nel Marketplace
                 </label>
                 <div class="form-group"><label for="stratChangelog">Nota della prossima versione</label><input id="stratChangelog" type="text" maxlength="240" placeholder="Modifica rispetto alla versione precedente"></div>
             </div>
@@ -1436,27 +1518,27 @@
         <!-- REGOLE IF / THEN (VISUAL BUILDER) -->
         <div class="panel" style="margin-top:20px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-                <h2 style="margin:0; border:none;">🧩 Logica Esatta: Regole di Ingresso (IF) &amp; Gestione Rischio (THEN)</h2>
-                <button class="btn-sec" style="font-size:12px; padding:6px 12px;" onclick="aggiungiCondizioneVisuale()">+ Aggiungi Condizione IF</button>
+                <h2 style="margin:0; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Regole di ingresso e gestione del rischio</h2>
+                <button class="btn-sec" style="font-size:14px; padding:6px 12px;" onclick="aggiungiCondizioneVisuale()">Aggiungi condizione IF</button>
             </div>
 
             <div id="visualRulesContainer" style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;">
                 <!-- Condizione 1 -->
-                <div class="rule-card" style="background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                    <span style="font-weight:700; color:var(--primary); font-size:12px;">IF (Trigger):</span>
-                    <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+                <div class="rule-card" style="background:rgba(255,255,255,0.02); border:1px solid var(--line); border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                    <span style="font-weight:600; color:var(--accent); font-size:12px;">Se</span>
+                    <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
                         <option value="VWAP_DEV" selected>Deviazione VWAP (%)</option>
                         <option value="VOLUME_TICK">Picco Volume Tick</option>
                         <option value="LIQUIDITY_SWEEP">Sweep Minimi/Massimi</option>
                     </select>
-                    <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+                    <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
                         <option value="GREATER">&gt; Maggiore di</option>
                         <option value="LESS">&lt; Minore di</option>
                         <option value="CROSSES">Incrocia</option>
                     </select>
-                    <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="1.5" step="0.1" style="width:90px; padding:8px 10px; font-size:12px;">
-                    <span style="color:var(--text-muted); font-size:12px;">durante la sessione:</span>
-                    <select class="rule-session" aria-label="Sessione di mercato della condizione" style="width:auto; padding:8px 10px; font-size:12px;">
+                    <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="1.5" step="0.1" style="width:90px; padding:8px 10px; font-size:14px;">
+                    <span style="color:var(--text-2); font-size:12px;">durante la sessione:</span>
+                    <select class="rule-session" aria-label="Sessione di mercato della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
                         <option value="TOKYO">Tokyo (09:00–15:30 Asia/Tokyo)</option>
                         <option value="LONDON" selected>Londra (08:00–16:30 Europe/London)</option>
                         <option value="NEW_YORK">New York (09:30–16:00 America/New_York)</option>
@@ -1467,8 +1549,8 @@
             </div>
 
             <!-- REGOLE THEN / USCITA -->
-            <div style="background:rgba(0,0,0,0.3); border:1px solid var(--border-color); border-radius:8px; padding:16px;">
-                <h3 style="margin:0 0 10px 0; font-size:13px; color:var(--primary); text-transform:uppercase;">THEN (Azione &amp; Gestione Posizione):</h3>
+            <div style="background:rgba(0,0,0,0.3); border:1px solid var(--line); border-radius:8px; padding:16px;">
+                <h3 style="margin:0 0 10px 0; font-size:16px; color:var(--text);">Allora</h3>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="thenDirezione">Direzione Ingresso</label>
@@ -1493,28 +1575,33 @@
                         </select>
                     </div>
                 </div>
-                <button class="btn-main" onclick="testaStrategiaVisuale()" style="margin-top:10px;">📊 Esegui Backtest Strategia Costruita</button>
+                <button class="btn-sec" type="button" onclick="testaStrategiaVisuale()" style="margin-top:10px;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Esegui backtest</button>
             </div>
+        </div>
+        </div>
         </div>
     </div>
     <!-- DIARIO & TRADER MEMORY -->
     <div id="view-diario" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;">🧠 Trader Memory &amp; Trading Journal</h2>
-                <p class="placeholder-text" style="margin:4px 0 0 0;">Registra trade eseguiti e contesto emotivo. Le metriche derivano solo dai dati salvati nel tuo account.</p>
+                <h1>Journal</h1>
+                <p class="placeholder-text" style="margin:4px 0 0 0;">Registra trade e contesto; le metriche usano i dati salvati nel tuo account.</p>
             </div>
-            <button class="btn-refresh" onclick="caricaDiario()">↻ Aggiorna Dati</button>
+            <div class="toolbar">
+                <button class="btn-sec" type="button" onclick="apriWorkspace('backtest','papertrading')">Paper Trading separato</button>
+                <button class="btn-refresh" type="button" onclick="caricaDiario()">Aggiorna dati</button>
+            </div>
         </div>
-        <nav class="workflow-strip" aria-label="Flusso Performance">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">1 · Trade / Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('journalTradeForm').scrollIntoView({behavior:'smooth',block:'start'})">2 · Journal</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('traderMemoryPanel').scrollIntoView({behavior:'smooth',block:'start'})">3 · Trader Memory</button>
-            <button class="workflow-step" type="button" onclick="document.getElementById('dailyDebriefPanel').scrollIntoView({behavior:'smooth',block:'start'})">4 · Daily Debrief</button>
+        <nav class="diary-tabs" role="tablist" aria-label="Sezioni del Diario">
+            <button type="button" role="tab" data-diary-tab="positions" aria-selected="false" aria-controls="diaryPanelPositions" onclick="selezionaSchedaDiario('positions')">Posizioni</button>
+            <button type="button" role="tab" data-diary-tab="history" aria-selected="false" aria-controls="diaryPanelHistory" onclick="selezionaSchedaDiario('history')">Storico</button>
+            <button type="button" role="tab" data-diary-tab="journal" aria-selected="true" aria-controls="view-diario" onclick="selezionaSchedaDiario('journal')">Journal</button>
+            <button type="button" role="tab" data-diary-tab="statistics" aria-selected="false" aria-controls="diaryPanelStatistics" onclick="selezionaSchedaDiario('statistics')">Statistiche</button>
         </nav>
 
         <section class="panel" style="margin-bottom:20px;">
-            <h2>📝 Registra un trade</h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-notebook-pen"></use></svg> Registra un trade</h2>
             <form id="journalTradeForm" onsubmit="salvaTradeJournal(event)">
                 <div class="form-row">
                     <div class="form-group">
@@ -1616,26 +1703,26 @@
         <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom:20px;">
             <div class="kpi-card">
                 <div class="kpi-label">Check-in calmi o disciplinati (%)</div>
-                <div class="kpi-value" id="kpiDisciplina" title="Percentuale calcolata sui check-in con stato emotivo specificato." style="color:var(--primary);">—</div>
+                <div class="kpi-value" id="kpiDisciplina" title="Percentuale calcolata sui check-in con stato emotivo specificato." style="color:var(--accent);">—</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Stato emotivo più registrato</div>
-                <div class="kpi-value" id="kpiErroreFrequente" style="font-size:16px; color:#ffd200;">—</div>
+                <div class="kpi-value" id="kpiErroreFrequente" style="font-size:16px; color:var(--warn);">—</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">P&amp;L trade disciplinati</div>
-                <div class="kpi-value" id="kpiPnlDisciplinato" title="Non disponibile: il diario attuale registra report e stati emotivi, non i risultati dei singoli trade." style="color:var(--primary);">—</div>
+                <div class="kpi-value" id="kpiPnlDisciplinato" title="Non disponibile: il diario attuale registra report e stati emotivi, non i risultati dei singoli trade." style="color:var(--accent);">—</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">P&amp;L associato a bias</div>
-                <div class="kpi-value" id="kpiPnlPersoErrori" title="Non disponibile: il diario attuale non associa il P&amp;L dei singoli trade allo stato emotivo." style="color:var(--danger);">—</div>
+                <div class="kpi-value" id="kpiPnlPersoErrori" title="Non disponibile: il diario attuale non associa il P&amp;L dei singoli trade allo stato emotivo." style="color:var(--down);">—</div>
             </div>
         </div>
 
         <section class="panel" id="traderMemoryPanel" style="margin-bottom:20px;">
             <div class="toolbar">
                 <div>
-                    <h2 style="border:0; padding:0; margin:0;">🧠 Trader Memory</h2>
+                    <h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-brain"></use></svg> Trader Memory</h2>
                     <p class="placeholder-text" style="margin:5px 0 0;">Pattern descrittivi calcolati sui trade chiusi caricati dal Journal. Le associazioni non dimostrano causalità.</p>
                 </div>
             </div>
@@ -1645,7 +1732,7 @@
         <section class="panel" id="dailyDebriefPanel" style="margin-bottom:20px;">
             <div class="toolbar">
                 <div>
-                    <h2 style="border:0; padding:0; margin:0;">📅 Daily Debrief</h2>
+                    <h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar-days"></use></svg> Daily Debrief</h2>
                     <p class="placeholder-text" style="margin:5px 0 0;">Si genera automaticamente una volta al giorno dai trade del Journal; puoi rigenerarlo dopo aver aggiornato i dati. Il provider AI elabora il contesto e il report viene salvato nel tuo account.</p>
                 </div>
                 <button class="btn-refresh" id="btnDailyDebrief" type="button" onclick="generaDailyDebrief({force:true})">Rigenera debrief</button>
@@ -1671,22 +1758,22 @@
     <div id="view-regime" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;">🌐 Global Market Regime Engine (Rilevatore Macro)</h2>
+                <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-globe-2"></use></svg> Regime di mercato</h2>
                 <p class="placeholder-text" style="margin:4px 0 0 0;">Indicatore sintetico: rendimenti recenti di S&amp;P 500, DXY, US 10Y e Bitcoin, più livello VIX. È un riepilogo descrittivo, non una previsione né un consiglio d'investimento.</p>
             </div>
-            <button class="btn-refresh" onclick="calcolaMarketRegime()">↻ Ricalcola Regime</button>
+            <button class="btn-refresh" onclick="calcolaMarketRegime()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Ricalcola regime</button>
         </div>
 
-        <div class="panel" style="margin-bottom:20px; border-left: 6px solid var(--primary);" id="marketRegimeBanner">
+        <div class="panel" style="margin-bottom:20px; border-left: 6px solid var(--accent);" id="marketRegimeBanner">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div>
-                    <span style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);">Regime dai dati aggiornati:</span>
-                    <h1 style="margin:4px 0; color:var(--text-muted); font-size:28px;" id="regimeTitolo">DATI NON ANCORA CALCOLATI</h1>
-                    <p style="margin:0; font-size:13px; color:var(--text-main);" id="regimeDescrizione">Aggiorna il regime. Da 3 a 5 fonti disponibili producono una stima basata sui soli dati ricevuti; sotto 3 non è disponibile.</p>
+                    <span style="font-size:12px; color:var(--text-2);">Regime dai dati aggiornati:</span>
+                    <h1 style="margin:4px 0; color:var(--text-2); font-size:20px;" id="regimeTitolo">Dati non ancora calcolati</h1>
+                    <p style="margin:0; font-size:13px; color:var(--text);" id="regimeDescrizione">Aggiorna il regime. Da 3 a 5 fonti disponibili producono una stima basata sui soli dati ricevuti; sotto 3 non è disponibile.</p>
                 </div>
-                <div style="background:rgba(0,0,0,0.3); border:1px solid var(--border-color); border-radius:10px; padding:12px 18px; text-align:right;">
-                    <span style="font-size:11px; color:var(--text-muted);">Punteggio sintetico</span>
-                    <div style="font-size:16px; font-weight:700; color:var(--text-muted);" id="regimeAzione">— / 100</div>
+                <div style="background:rgba(0,0,0,0.3); border:1px solid var(--line); border-radius:10px; padding:12px 18px; text-align:right;">
+                    <span style="font-size:12px; color:var(--text-2);">Punteggio sintetico</span>
+                    <div style="font-size:16px; font-weight:600; color:var(--text-2);" id="regimeAzione">— / 100</div>
                 </div>
             </div>
             <p class="source-disclosure" data-source-disclosure="yahoo"></p>
@@ -1696,37 +1783,37 @@
             <div class="kpi-card">
                 <div class="kpi-label">VIX (Indice Paura / Volatilità)</div>
                 <div class="kpi-value" id="regimeVix">—</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Volatilità implicita</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Volatilità implicita</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">DXY (US Dollar Strength)</div>
                 <div class="kpi-value" id="regimeDxy">—</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Indice del dollaro</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Indice del dollaro</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">US 10Y Yield (Rendimenti Obbligazionari)</div>
                 <div class="kpi-value" id="regimeYield">—</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Rendimento Treasury 10Y</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Rendimento Treasury 10Y</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">S&amp;P 500</div>
                 <div class="kpi-value" id="regimeSp500">—</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Variazione su 5 sedute</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Variazione su 5 sedute</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Bitcoin</div>
                 <div class="kpi-value" id="regimeBtc">—</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Variazione su 5 sedute</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Variazione su 5 sedute</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Fonti disponibili</div>
-                <div class="kpi-value" id="regimeAllocazione" style="color:var(--text-muted);">0 / 5</div>
-                <div class="placeholder-text" style="font-size:11px; margin-top:4px;">Almeno 3 per stimare il regime</div>
+                <div class="kpi-value" id="regimeAllocazione" style="color:var(--text-2);">0 / 5</div>
+                <div class="placeholder-text" style="font-size:12px; margin-top:4px;">Almeno 3 per stimare il regime</div>
             </div>
         </div>
 
         <div class="panel">
-            <h2>🧠 Guida Operativa di Regime per Trader</h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-brain"></use></svg> Guida Operativa di Regime per Trader</h2>
             <div class="dashboard-grid" style="grid-template-columns: 1fr 1fr; gap:16px; margin-top:10px;">
                 <div class="report-item"><strong>Metodo:</strong> indicatore paritario sui rendimenti a 5 sedute di S&amp;P 500, DXY, US 10Y e BTC e sul livello VIX; direzione inversa applicata a DXY e US 10Y.</div>
                 <div class="report-item warning"><strong>Limiti:</strong> proxy di mercato, finestre brevi e dati di terze parti. Non determina sizing, operazioni o allocazioni e non sostituisce la tua analisi.</div>
@@ -1738,10 +1825,10 @@
     <div id="view-marketplace" class="view-content">
         <div class="toolbar">
             <div>
-                <h1 style="margin:0;">🏛️ Strategy Marketplace</h1>
+                <h1 style="margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-library"></use></svg> Strategy Marketplace</h1>
                 <p class="placeholder-text" style="margin:4px 0 0 0;">Esplora strategie pubblicate dagli utenti, importale nel Builder e lascia una valutazione.</p>
             </div>
-            <button class="btn-refresh" type="button" onclick="caricaMarketplaceEEncyclopedia()">↻ Aggiorna</button>
+            <button class="btn-refresh" type="button" onclick="caricaMarketplaceEEncyclopedia()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna</button>
         </div>
         <div class="panel">
             <div id="marketplaceListWrap" aria-live="polite"><p class="placeholder-text">Caricamento strategie pubbliche…</p></div>
@@ -1750,31 +1837,25 @@
 
     <!-- PAPER TRADING SIMULATOR -->
     <div id="view-papertrading" class="view-content">
+        <p class="diary-demo-banner">Modalità demo: saldo virtuale, nessun ordine reale.</p>
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;">🎮 Paper Trading Simulator</h2>
+                <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-circle-play"></use></svg> Paper Trading Simulator</h2>
                 <p class="placeholder-text" style="margin:4px 0 0 0;">Solo simulazione: non è collegato a un exchange e non invia ordini reali. I prezzi provengono dai dati disponibili del provider, possono essere ritardati e non sono un feed di esecuzione.</p>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="btn-sec" type="button" onclick="resetContoDemo()">🔄 Reset Saldo ($100,000)</button>
+                <button class="btn-sec" type="button" onclick="resetContoDemo()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Reset Saldo ($100,000)</button>
             </div>
         </div>
-        <nav class="workflow-strip" aria-label="Workflow di trading">
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','builder')">1 · Strategy Builder</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','dashboard')">2 · Backtest Lab</button>
-            <button class="workflow-step" type="button" onclick="apriSessionAnalysis()">3 · Session Analysis</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('backtest','papertrading')">4 · Paper Trading</button>
-            <button class="workflow-step" type="button" onclick="apriWorkspace('performance','diario')">5 · Journal &amp; Trader Memory</button>
-        </nav>
 
         <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom:20px;">
             <div class="kpi-card">
                 <div class="kpi-label">Saldo Simulato Demo</div>
-                <div class="kpi-value" id="paperSaldo" style="color:#00ffa3;">$100,000.00</div>
+                <div class="kpi-value" id="paperSaldo" style="color:var(--text);">$100,000.00</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">P&amp;L Realizzato Demo</div>
-                <div class="kpi-value" id="paperPnlRealizzato" style="color:#00ffa3;">+$0.00</div>
+                <div class="kpi-value" id="paperPnlRealizzato" style="color:var(--up);">+$0.00</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Posizioni Aperte Demo</div>
@@ -1788,7 +1869,7 @@
 
         <div class="dashboard-grid" style="grid-template-columns: 1fr 2fr; gap:20px;">
             <div class="panel">
-                <h2>⚡ Esecuzione Ordine a Mercato</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zap"></use></svg> Esecuzione Ordine a Mercato</h2>
                 <div class="form-group">
                     <label for="paperTicker">Ticker</label>
                     <input type="text" id="paperTicker" value="BTC-USD" required spellcheck="false" autocapitalize="off">
@@ -1811,13 +1892,13 @@
                 </div>
                 <p id="paperQuoteStatus" class="placeholder-text" role="status" aria-live="polite">Prezzo di mercato non ancora verificato.</p>
                 <div style="display:flex; gap:10px; margin-top:14px;">
-                    <button class="btn-main" style="flex:1;" onclick="eseguiOrdinePaper('long')">🟢 BUY / LONG</button>
-                    <button class="btn-main" style="flex:1; background:#ff4d4d;" onclick="eseguiOrdinePaper('short')">🔴 SELL / SHORT</button>
+                    <button class="btn-main" style="flex:1;" onclick="eseguiOrdinePaper('long')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-circle-check"></use></svg> BUY / LONG</button>
+                    <button class="btn-main" style="flex:1; background:var(--down);" onclick="eseguiOrdinePaper('short')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-circle"></use></svg> SELL / SHORT</button>
                 </div>
             </div>
 
             <div class="panel">
-                <h2>📋 Posizioni Aperte Paper Trading</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg> Posizioni Aperte Paper Trading</h2>
                 <div id="paperPosizioniWrap">
                     <p class="placeholder-text">Nessuna posizione aperta in simulazione.</p>
                 </div>
@@ -1829,20 +1910,20 @@
     <div id="view-integrations" class="view-content">
         <div class="toolbar">
             <div>
-                <h2 style="border:none; margin:0; padding:0;">🔌 Integrazioni</h2>
+                <h2 style="border:none; margin:0; padding:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Integrazioni</h2>
                 <p class="placeholder-text" style="margin:4px 0 0 0;">Le integrazioni MT5 e TradingView Webhook non sono ancora operative. Questa sezione non invia ordini, segnali o dati a servizi esterni.</p>
             </div>
         </div>
 
         <div class="dashboard-grid" style="grid-template-columns: 1fr 1fr; gap:20px;">
             <div class="panel">
-                <h2>📊 MetaTrader 5 — non operativo</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> MetaTrader 5 — non operativo</h2>
                 <p class="placeholder-text" style="font-size:12.5px; line-height:1.5;">Il bridge e l’importazione dei report non sono implementati; nessun account MT5 è connesso.</p>
                 <div class="form-group">
                     <p class="form-label" id="mt5ConnectionLabel">Stato connessione MT5 EA</p>
                     <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
-                        <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:#ffb020;"></span>
-                        <span style="font-weight:600; font-size:13px; color:#ffb020;" aria-labelledby="mt5ConnectionLabel">Non connesso</span>
+                        <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--warn);"></span>
+                        <span style="font-weight:500; font-size:13px; color:var(--warn);" aria-labelledby="mt5ConnectionLabel">Non connesso</span>
                     </div>
                 </div>
                 <div class="form-group">
@@ -1853,7 +1934,7 @@
             </div>
 
             <div class="panel">
-                <h2>🔔 TradingView Webhook — non operativo</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bell"></use></svg> TradingView Webhook — non operativo</h2>
                 <p class="placeholder-text" style="font-size:12.5px; line-height:1.5;">Ricezione webhook non implementata: non esiste un endpoint OmniTrade operativo. Non configurare alert per inviare ordini o segnali all’app.</p>
                 <div class="report-item warning" role="status">Stato: endpoint e gestione sicura dei payload non disponibili.</div>
             </div>
@@ -1863,7 +1944,7 @@
     <!-- GLOSSARIO -->
     <div id="view-glossario" class="view-content">
         <div class="toolbar">
-            <div><h1 style="margin:0;">📚 Academy</h1><p class="placeholder-text" style="margin:5px 0 0;">Glossario e strategie formative. Il Marketplace condiviso è separato.</p></div>
+            <div><h1 style="margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-book-open"></use></svg> Academy</h1><p class="placeholder-text" style="margin:5px 0 0;">Glossario e strategie formative. Il Marketplace condiviso è separato.</p></div>
             <div class="segmented" id="segAcademy">
                 <button class="active" type="button" onclick="mostraTabAcademy('glossary', this)">Glossario</button>
                 <button type="button" onclick="mostraTabAcademy('strategies', this)">Strategie e pattern</button>
@@ -1885,7 +1966,7 @@
         </div>
         <div class="dashboard-grid">
             <section class="panel">
-                <h2>👤 Profilo</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-user-round"></use></svg> Profilo</h2>
                 <div class="form-group"><p class="form-label" id="accountEmailLabel">Email account</p><p id="accountEmail" class="placeholder-text" aria-labelledby="accountEmailLabel" style="margin:0;">Caricamento…</p></div>
                 <div class="form-group"><label for="accountExperienceLevel">Livello di esperienza</label>
                     <select id="accountExperienceLevel">
@@ -1898,25 +1979,32 @@
                 <p class="placeholder-text" id="accountLevelHint" style="margin:10px 0 0;"></p>
             </section>
             <section class="panel">
-                <h2>🔐 Sicurezza</h2>
+                <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shield-check"></use></svg> Sicurezza</h2>
                 <div class="form-group"><label for="accountNewPassword">Nuova password</label><input id="accountNewPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Almeno 8 caratteri"></div>
                 <div class="account-actions">
                     <button class="btn-main" type="button" onclick="aggiornaPasswordAccount()">Aggiorna password</button>
-                    <button class="btn-sec" type="button" onclick="effettuaLogout()">🚪 Esci dall'account</button>
+                    <button class="btn-sec" type="button" onclick="effettuaLogout()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-log-out"></use></svg> Esci dall'account</button>
                 </div>
             </section>
         </div>
         <section class="panel" style="margin-top:14px;">
-            <h2>📲 Dispositivi e notifiche</h2>
+            <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-smartphone"></use></svg> Dispositivi e notifiche</h2>
             <p class="placeholder-text">Gestisci i dispositivi registrati e le categorie push separatamente. Le preferenze si salvano sul servizio notifiche associato al tuo account.</p>
             <button class="btn-main" type="button" onclick="apriWorkspace('macro','news'); setTimeout(() => document.getElementById('pushDevicesList')?.scrollIntoView({behavior:'smooth',block:'start'}), 150);">Gestisci dispositivi e notifiche</button>
         </section>
     </div>
 </main>
+</div>
+<nav class="bottom-nav" aria-label="Navigazione principale mobile">
+    <button class="mobile-nav-item active" type="button" data-area="oggi" onclick="setWorkspace('dashboard','dashboardHome')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-layout-dashboard"></use></svg><span>Oggi</span></button>
+    <button class="mobile-nav-item" type="button" data-area="mercato" onclick="setWorkspace('analysis','market-analysis')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg><span>Mercato</span></button>
+    <button class="mobile-nav-item" type="button" data-area="strategie" onclick="setWorkspace('backtest','builder')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-flask-conical"></use></svg><span>Strategie</span></button>
+    <button class="mobile-nav-item" type="button" data-area="diario" onclick="setWorkspace('performance','portafoglio')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-notebook-pen"></use></svg><span>Diario</span></button>
+</nav>
 
 <div id="toastContainer" role="status" aria-live="polite"></div>
-<button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot">✦ Chiedi all'AI</button>
+<button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=20261205.1"></script>
+<script defer src="./auth.js?v=ui-v2-phase3-strategie-2"></script>
 </body>
 </html>
