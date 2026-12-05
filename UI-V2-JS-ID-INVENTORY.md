@@ -24,3 +24,6 @@ Phase 2 adds market-bar and feature-control IDs without changing the baseline ID
 
 Hidden features remain reversible in `FEATURES` in `app.js`:
 `flowScore: false`, `marketplace: false`, and `integrations: false`.
+
+The Oggi view adds `todayHeading`, `homeKpiOpenPositions`, `homeOpenPositionsWrap`,
+and `homeNextSteps`; the open-positions table is rendered in both Oggi and Diario.

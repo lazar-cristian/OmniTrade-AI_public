@@ -266,10 +266,27 @@
     .copilot-fab:hover { background: var(--accent-fill-hover); }
     .home-hero { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
     .home-hero h1 { margin:0; font-size:20px; }
-    .home-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
     .home-kpi-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
     .home-kpi-grid .home-kpi-item { min-width:0; padding:10px 8px; border-right:1px solid var(--line); }
     .home-kpi-grid .home-kpi-item:last-child { border-right:0; }
+    .home-summary-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; margin-bottom:8px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+    .home-summary-kpis .home-kpi-item { padding:14px 12px; }
+    .home-summary-kpis .kpi-value { font-size:24px; font-weight:500; }
+    .home-summary-kpis .home-regime-kpi { border-right:0; }
+    .home-regime-value { display:flex; align-items:baseline; gap:8px; }
+    .home-regime-kpi .placeholder-text { margin:2px 0 0; font-size:12px; }
+    .home-regime-kpi .btn-refresh { min-height:28px; margin-top:4px; padding:2px 8px; }
+    .home-portfolio-status { margin:0 0 12px; font-size:12px; }
+    .home-briefing-events-grid { display:grid; grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:16px; margin-top:16px; }
+    .home-briefing-events-grid .panel { min-width:0; margin:0; }
+    .home-briefing-events-grid h2 { margin:0; }
+    .home-briefing-events-grid .toolbar { margin-bottom:12px; }
+    .home-briefing-events-grid .toolbar p { margin:4px 0 0; font-size:12px; }
+    .home-briefing-panel .output-box { min-height:180px; max-height:360px; padding:0; overflow:auto; border:0; background:transparent; white-space:pre-wrap; }
+    .home-events-panel .placeholder-text { margin:8px 0 0; font-size:12px; }
+    .home-open-positions { margin-top:24px; padding-top:16px; border-top:1px solid var(--line); }
+    .home-open-positions .toolbar { margin-bottom:8px; }
+    .home-next-steps { margin-top:20px; }
     .home-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
     .home-action { width:100%; min-height:80px; padding:14px; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--bg-panel); color:var(--text); text-align:left; font:inherit; cursor:pointer; }
     .home-action strong { display:block; margin-bottom:5px; color:var(--accent); }
@@ -619,9 +636,14 @@
         .copilot-panel { max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
         .copilot-panel .chat-layout { height:min(65dvh,620px); min-height:300px; }
         #toastContainer { bottom: max(10px, env(safe-area-inset-bottom)); }
-        .home-summary-grid { grid-template-columns:1fr; }
         .home-kpi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
         .home-kpi-grid .home-kpi-item:nth-child(3n) { border-right:0; }
+        .home-summary-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .home-summary-kpis .home-kpi-item:nth-child(2n) { border-right:0; }
+        .home-summary-kpis .home-kpi-item:nth-child(2n+1) { border-right:1px solid var(--line); }
+        .home-summary-kpis .home-kpi-item:nth-child(n+3) { border-top:1px solid var(--line); }
+        .home-briefing-events-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
+        .home-regime-kpi .btn-refresh { min-height:44px; }
         .copilot-fab { right:max(14px, env(safe-area-inset-right)); bottom:calc(68px + env(safe-area-inset-bottom)); width:52px; height:52px; min-height:52px; padding:0; border-radius:50%; font-size:0; }
         .copilot-fab::after { content:'AI'; font-size:14px; }
     }
@@ -639,7 +661,7 @@
         .panel, .card { padding: 15px; }
         .kpi-card { padding: 13px 8px; }
         .kpi-value { font-size: 16px; }
-        .home-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .home-kpi-grid:not(.home-summary-kpis) { grid-template-columns:repeat(2,minmax(0,1fr)); }
         .home-kpi-grid .home-kpi-item { padding:9px 5px; }
         .home-kpi-grid .home-kpi-item:nth-child(2n) { border-right:0; }
         .home-kpi-grid .home-kpi-item:nth-child(odd) { border-right:1px solid var(--line); }
@@ -857,58 +879,57 @@
     <div id="view-dashboardHome" class="view-content active">
         <div class="home-hero">
             <div>
-                <p class="workspace-picker-label">OmniTrade AI</p>
-                <h1>La tua giornata di trading</h1>
-                <p class="placeholder-text" style="margin:6px 0 0;">Mercato, portafoglio e prossime azioni in un unico punto.</p>
+                <h1 id="todayHeading">Oggi</h1>
+                <p class="placeholder-text" style="margin:6px 0 0;">Riepilogo di mercato e portafoglio.</p>
             </div>
-            <button class="btn-refresh" type="button" onclick="calcolaMarketRegime()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna contesto mercato</button>
+            <button class="btn-refresh" type="button" onclick="calcolaMarketRegime()">Aggiorna contesto</button>
         </div>
-        <div class="home-summary-grid">
-            <section class="panel">
-                <div class="toolbar" style="margin-bottom:8px;">
-                    <h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-globe-2"></use></svg> Market Regime</h2>
-                    <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','regime')">Dettagli</button>
+        <div class="home-kpi-grid home-summary-kpis">
+            <div class="home-kpi-item"><div class="kpi-label">Saldo</div><div class="kpi-value" id="homeKpiSaldo">—</div></div>
+            <div class="home-kpi-item"><div class="kpi-label">P&amp;L realizzato</div><div class="kpi-value" id="homeKpiPnl">—</div></div>
+            <div class="home-kpi-item"><div class="kpi-label">Posizioni aperte</div><div class="kpi-value" id="homeKpiOpenPositions">—</div></div>
+            <div class="home-kpi-item home-regime-kpi">
+                <div class="kpi-label">Regime di mercato</div>
+                <div class="home-regime-value"><span class="kpi-value" id="homeRegimeScore">—</span><strong id="homeRegimeTitle">In attesa dei dati</strong></div>
+                <p class="placeholder-text" id="homeRegimeStatus">Il punteggio richiede almeno tre fonti disponibili.</p>
+                <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','regime')">Dettagli</button>
+            </div>
+        </div>
+        <div hidden aria-hidden="true">
+            <span id="homeKpiWinrate">—</span>
+            <span id="homeKpiProfitFactor">—</span>
+            <span id="homeKpiDrawdown">—</span>
+        </div>
+        <p class="placeholder-text home-portfolio-status" id="homePortfolioStatus">Caricamento statistiche del portafoglio…</p>
+        <div class="home-briefing-events-grid">
+            <section class="panel home-briefing-panel">
+                <div class="toolbar">
+                    <div><h2>Briefing AI</h2><p class="placeholder-text">Sintesi di mercato e portafoglio.</p></div>
+                    <button class="btn-main" id="btnTodayBriefing" type="button" onclick="generaBriefingGiornaliero({force:true})">Rigenera</button>
                 </div>
-                <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
-                    <div class="regime-score" id="homeRegimeScore">—</div>
-                    <div><strong id="homeRegimeTitle">In attesa dei dati</strong><p class="placeholder-text" id="homeRegimeStatus" style="margin:4px 0 0;">Il punteggio richiede dati aggiornati da tutte le fonti.</p></div>
-                </div>
+                <div class="output-box home-briefing-output" id="todayBriefingOutput" role="status" aria-live="polite"><p class="placeholder-text">Nessun briefing oggi. Generalo per ricevere un riepilogo di mercato e portafoglio.</p></div>
             </section>
-            <section class="panel">
-                <div class="toolbar" style="margin-bottom:8px;">
-                    <h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar-days"></use></svg> Eventi macro</h2>
+            <section class="panel home-events-panel">
+                <div class="toolbar">
+                    <h2>Prossimi eventi</h2>
                     <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','news')">Apri calendario</button>
                 </div>
                 <div class="tv-chart-wrap" id="homeMacroCalendar" style="height:300px;"></div>
-                <p class="placeholder-text" style="margin:8px 0 0;">Calendario economico TradingView; orari e disponibilità dipendono dalla fonte.</p>
+                <p class="placeholder-text">Calendario economico TradingView; orari e disponibilità dipendono dalla fonte.</p>
             </section>
         </div>
-        <section class="panel" style="margin-top:14px;">
-            <div class="toolbar" style="margin-bottom:8px;">
-                <h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-briefcase-business"></use></svg> Portafoglio</h2>
-                <button class="btn-refresh" type="button" onclick="apriWorkspace('performance','portafoglio')">Apri portfolio</button>
+        <section class="home-open-positions" aria-labelledby="homeOpenPositionsTitle">
+            <div class="toolbar">
+                <h2 id="homeOpenPositionsTitle">Posizioni aperte</h2>
+                <button class="btn-refresh" type="button" onclick="apriWorkspace('performance','portafoglio')">Vai al Diario</button>
             </div>
-            <div class="home-kpi-grid">
-                <div class="home-kpi-item"><div class="kpi-label">Saldo</div><div class="kpi-value" id="homeKpiSaldo">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">P&amp;L</div><div class="kpi-value" id="homeKpiPnl">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="homeKpiWinrate">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Profit Factor</div><div class="kpi-value" id="homeKpiProfitFactor">—</div></div>
-                <div class="home-kpi-item"><div class="kpi-label">Max DD ($)</div><div class="kpi-value" id="homeKpiDrawdown">—</div></div>
-            </div>
-            <p class="placeholder-text" id="homePortfolioStatus" style="margin:10px 0 0;">Caricamento statistiche portfolio…</p>
+            <div id="homeOpenPositionsWrap"><div class="skeleton" style="height:100px;"></div></div>
         </section>
-        <section class="panel" style="margin-top:14px;">
-            <div class="toolbar" style="margin-bottom:8px;">
-                <div><h2 style="border:0; padding:0; margin:0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-brain"></use></svg> Today Briefing AI</h2><p class="placeholder-text" style="margin:5px 0 0;">Si aggiorna una volta al giorno usando i dati disponibili nel tuo account; puoi rigenerarlo quando vuoi. Il testo viene elaborato dal provider AI configurato e salvato nel tuo account.</p></div>
-                <button class="btn-main" id="btnTodayBriefing" type="button" onclick="generaBriefingGiornaliero({force:true})">Rigenera briefing</button>
-            </div>
-            <div class="output-box" id="todayBriefingOutput" role="status" aria-live="polite"><p class="placeholder-text">Il briefing non è stato ancora generato oggi.</p></div>
-        </section>
-        <section class="panel" style="margin-top:20px;" aria-labelledby="dailyFocusTitle">
+        <section class="panel home-next-steps" id="homeNextSteps" hidden aria-labelledby="dailyFocusTitle">
             <div class="toolbar">
                 <div>
-                    <h2 id="dailyFocusTitle" style="border:0; padding:0; margin:0;">Da dove vuoi iniziare?</h2>
-                    <p class="placeholder-text" style="margin:5px 0 0;">Scegli un obiettivo per vedere pochi passi pertinenti. Tutti i workspace e gli strumenti restano sempre accessibili.</p>
+                    <h2 id="dailyFocusTitle">Prossimi passi</h2>
+                    <p class="placeholder-text">Scegli un obiettivo per aprire le funzioni utili.</p>
                 </div>
                 <div class="form-group" style="min-width:min(100%,260px); margin:0;">
                     <label for="homeFocusGoal">Focus di oggi</label>
@@ -1943,6 +1964,6 @@
 <div id="toastContainer" role="status" aria-live="polite"></div>
 <button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=ui-v2-phase2-6"></script>
+<script defer src="./auth.js?v=ui-v2-phase3-oggi-2"></script>
 </body>
 </html>

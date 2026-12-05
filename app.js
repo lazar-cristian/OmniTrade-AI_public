@@ -554,6 +554,8 @@ function aggiornaFocusGiornaliero(persist = false) {
             <strong>${escapeHtml(action.title)}</strong>${escapeHtml(action.detail)}
         </button>`).join('');
     const level = localStorage.getItem('omnitrade_experience_level') || 'advanced';
+    const nextSteps = document.getElementById('homeNextSteps');
+    if (nextSteps) nextSteps.hidden = level !== 'beginner';
     const hints = {
         beginner: 'Suggerimento: procedi per piccoli passi e verifica sempre le fonti. Tutte le funzioni restano disponibili.',
         intermediate: 'Suggerimento: registra le ipotesi e confrontale con i dati. Tutte le funzioni restano disponibili.',
@@ -561,6 +563,18 @@ function aggiornaFocusGiornaliero(persist = false) {
     };
     const hint = document.getElementById('homeFocusProfileHint');
     if (hint) hint.textContent = hints[level] || hints.advanced;
+}
+
+function aggiornaTitoloOggi() {
+    const heading = document.getElementById('todayHeading');
+    if (!heading) return;
+    const date = new Intl.DateTimeFormat('it-IT', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'Europe/Rome'
+    }).format(new Date());
+    heading.textContent = `Oggi ${date}`;
 }
 
 function aggiornaNavigazioneWorkspace(workspaceId) {
@@ -3414,23 +3428,36 @@ async function generaBriefingGiornaliero({ force = false } = {}) {
         if (!force) {
             const existing = await leggiReportGiornaliero(session, 'briefing', reportDate);
             if (existing?.content) {
-                output.textContent = existing.content;
+                output.textContent = formatBriefingForDisplay(existing.content);
                 return;
             }
         }
         const metadata = session.user.user_metadata || {};
         const displayName = String(metadata.full_name || metadata.name || metadata.username || '').trim().split(/\s+/)[0] || 'Trader';
         const context = await preparaContestoCopilot();
-        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, nel formato OmniTrade standard.`;
+        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, in testo semplice, senza emoji o Markdown, nel formato OmniTrade standard.`;
         const briefing = await inviaRichiestaAICopilot(prompt, { level: 'trading', context });
         await salvaReportGiornaliero(session, 'briefing', reportDate, briefing);
-        output.textContent = briefing;
+        output.textContent = formatBriefingForDisplay(briefing);
     } catch (error) {
         output.textContent = `Briefing non disponibile: ${error.message}. Verifica accesso, configurazione AI e migration copilot_daily_reports su Supabase.`;
     } finally {
         button.disabled = false;
         button.textContent = 'Rigenera briefing';
     }
+}
+
+function formatBriefingForDisplay(content) {
+    return String(content || '')
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
+        .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+        .replace(/\*\*|__|`/g, '')
+        .replace(/\*/g, '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
 }
 
 async function generaDailyDebrief({ automatic = false, force = false, trades = null } = {}) {
@@ -3561,6 +3588,7 @@ function aggiornaDashboardPortfolio(snapshot) {
     const values = {
         homeKpiSaldo: snapshot.balance,
         homeKpiPnl: snapshot.pnl,
+        homeKpiOpenPositions: Number.isFinite(snapshot.openPositions) ? String(snapshot.openPositions) : '—',
         homeKpiWinrate: snapshot.winRate,
         homeKpiProfitFactor: snapshot.profitFactor,
         homeKpiDrawdown: snapshot.drawdown
@@ -3569,8 +3597,16 @@ function aggiornaDashboardPortfolio(snapshot) {
         const element = document.getElementById(id);
         if (element) element.textContent = value;
     });
+    const pnlElement = document.getElementById('homeKpiPnl');
+    if (pnlElement) {
+        if (Number.isFinite(snapshot.pnlValue)) {
+            pnlElement.style.color = snapshot.pnlValue < 0 ? UI_COLORS.down : UI_COLORS.up;
+        } else {
+            pnlElement.style.removeProperty('color');
+        }
+    }
     const status = document.getElementById('homePortfolioStatus');
-    if (status) status.textContent = `Modalità ${snapshot.mode}; drawdown massimo calcolato sulle posizioni chiuse, in valore assoluto.`;
+    if (status) status.textContent = '';
 }
 
 function impostaModalita(m, el) {
@@ -3695,8 +3731,13 @@ function disegnaEquity(labels, valori) {
 
 async function ricalcolaPortafoglio({ quiet = false } = {}) {
     const wrapAperte = document.getElementById('posizioniAperteWrap');
+    const wrapAperteHome = document.getElementById('homeOpenPositionsWrap');
     const wrapStorico = document.getElementById('storicoWrap');
-    wrapAperte.innerHTML = '<div class="skeleton" style="height:100px;"></div>';
+    const aggiornaMarkupPosizioni = markup => {
+        wrapAperte.innerHTML = markup;
+        if (wrapAperteHome) wrapAperteHome.innerHTML = markup;
+    };
+    aggiornaMarkupPosizioni('<div class="skeleton" style="height:100px;"></div>');
     wrapStorico.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
         const [rMov, rPos] = await Promise.all([
@@ -3748,6 +3789,8 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
             mode: modalitaCorrente,
             balance: '$' + saldo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             pnl: (pnlTot >= 0 ? '+$' : '-$') + Math.abs(pnlTot).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            pnlValue: pnlTot,
+            openPositions: aperte.length,
             winRate: (vincite.length + perdite.length) ? `${winrate.toFixed(1)}%` : '—',
             profitFactor: chiuse.length ? profitFactorLabel : '—',
             drawdown: chiuse.length ? '-$' + drawdownMassimo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
@@ -3764,10 +3807,10 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         animaContatore('kpiAperte', aperte.length, { decimali: 0 });
 
         if (aperte.length === 0) {
-            wrapAperte.innerHTML = '<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>';
+            aggiornaMarkupPosizioni('<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>');
         } else {
             // FIX 6: Fetch prezzi live da Binance per crypto, Yahoo Finance per altri — calcola P&L latente
-            wrapAperte.innerHTML = '<div class="skeleton" style="height:80px;"></div>';
+            aggiornaMarkupPosizioni('<div class="skeleton" style="height:80px;"></div>');
             const prezziLive = {};
             await Promise.allSettled(aperte.map(async p => {
                 try {
@@ -3809,7 +3852,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
                 <td><button class="btn-sec" style="width:auto;padding:8px 14px;" onclick="chiediChiusura('${p.id}','${escapeHtml(p.ticker)}')">Chiudi</button></td>
             </tr>`;
             }).join('');
-            wrapAperte.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`;
+            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
         }
 
         const eventiStorico = movimenti.map(m => ({ data: m.creato_il, tipo: m.tipo === 'deposito' ? 'Deposito' : 'Prelievo', dettaglio: m.nota || '-', valore: (m.tipo === 'deposito' ? 1 : -1) * Number(m.importo) }))
@@ -3846,7 +3889,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         const status = document.getElementById('homePortfolioStatus');
         if (status) status.textContent = 'Metriche portfolio non disponibili: verifica connessione e schema Supabase.';
         if (!quiet) toast('Errore nel caricamento del portafoglio: ' + e.message, 'error');
-        wrapAperte.innerHTML = '<p class="placeholder-text">Impossibile caricare — hai eseguito schema_wallet_supabase.sql nel SQL Editor di Supabase?</p>';
+        aggiornaMarkupPosizioni('<p class="placeholder-text">Impossibile caricare — hai eseguito schema_wallet_supabase.sql nel SQL Editor di Supabase?</p>');
         wrapStorico.innerHTML = '';
     }
 }
@@ -4950,6 +4993,7 @@ function avviaApp() {
 
     applicaFeatureFlags();
     aggiornaDisclosureFonti();
+    aggiornaTitoloOggi();
     aggiornaFocusGiornaliero();
     setWorkspace('dashboard');
     document.addEventListener('visibilitychange', aggiornaPollingMarketBar);

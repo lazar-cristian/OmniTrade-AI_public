@@ -59,7 +59,7 @@
         if (window.omniTradeWorkspaceLoaded) return Promise.resolve();
         if (workspaceScriptPromise) return workspaceScriptPromise;
         const script = document.createElement('script');
-        script.src = new URL('./app.js?v=ui-v2-phase2-6', document.baseURI).href;
+        script.src = new URL('./app.js?v=ui-v2-phase3-oggi-2', document.baseURI).href;
         workspaceScriptPromise = new Promise((resolve, reject) => {
             script.addEventListener('load', () => {
                 if (!window.omniTradeWorkspaceLoaded) {
