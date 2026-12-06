@@ -71,3 +71,45 @@ test('quote cache preserves source timestamps and labels only declared delay', (
   assert.equal(normalizzaQuota({...q,marketState:'CLOSED'},now).dataStatus,'MARKET_CLOSED');
   assert.equal(normalizzaQuota({...q,declaredDelayMinutes:null},now).dataStatus,'INDICATIVE');
 });
+
+test('Yahoo history rejects a mismatched symbol or interval and never maps spot gold to a proxy', () => {
+  const block = source.slice(source.indexOf('function yahooMarketSymbol'), source.indexOf('async function requestYahooChart'));
+  const { yahooMarketSymbol, verifyYahooChart } = new Function(block + ';return {yahooMarketSymbol,verifyYahooChart};')();
+  assert.throws(() => yahooMarketSymbol('GOLD-USD'), /Oro spot/);
+  assert.throws(() => yahooMarketSymbol(''), /simbolo/);
+  assert.equal(yahooMarketSymbol('gc=f'), 'GC=F');
+  const response = {chart:{result:[{meta:{symbol:'BTC-USD', dataGranularity:'60m'}}]}};
+  assert.throws(() => verifyYahooChart(response,'GC=F','1h'), /Simbolo/);
+  assert.throws(() => verifyYahooChart(response,'BTC-USD','15m'), /Timeframe/);
+  assert.equal(verifyYahooChart(response,'BTC-USD','1h'),response);
+});
+
+test('custom bars aggregate OHLCV only from complete contiguous source bars', () => {
+  const block = source.slice(source.indexOf('function aggregateCryptoCandles'),source.indexOf('async function ottieniSerieMercato'));
+  const aggregate = new Function(block + ';return aggregateCryptoCandles;')();
+  const bars = Array.from({length:6}, (_, i) =>
+    ({time:86400+i*60,open:10+i,close:11+i,high:12+i,low:9+i,volume:2,hasVolume:true}));
+  const result = aggregate(bars,60,180,86700);
+  assert.deepEqual(result,[{time:86400,open:10,close:13,high:14,low:9,volume:6}]);
+  assert.deepEqual(aggregate(bars.filter((_,i)=>i!==1),60,180,86700),[]);
+  bars[1].hasVolume = false;
+  assert.deepEqual(aggregate(bars,60,180,86700),[]);
+});
+
+test('late chart-library failure leaves the current symbol error intact', async () => {
+  const block = source.slice(source.indexOf('const vwapChartUpdates'),source.indexOf('function renderVwapMarketData'));
+  const elements = new Map([
+    ['vwapPriceChart',{isConnected:true}],
+    ['vwapDataStatus',{textContent:'Oro spot non disponibile'}]
+  ]);
+  let rejectLibrary;
+  const library = new Promise((_,reject) => { rejectLibrary=reject; });
+  const {renderVwapChart,svuotaGraficoMercato} = new Function('document','caricaChartJs','vwapChartInstances',
+    block.replace('    vwapBacktestConfigKey = null;','') + ';return {renderVwapChart,svuotaGraficoMercato};')(
+    {getElementById:id=>elements.get(id)},()=>library,{});
+  renderVwapChart('vwapPriceChart','line',[],[]);
+  svuotaGraficoMercato();
+  rejectLibrary(Error('CDN unavailable'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements.get('vwapDataStatus').textContent,'Oro spot non disponibile');
+});

@@ -229,9 +229,12 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ risposta: completion.text }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
-  } catch (e) {
-    return new Response(JSON.stringify({ errore: String(e) }), {
-      status: 500,
+  } catch (error) {
+    const timedOut = error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name);
+    console.error("[chat-ai-rebuild] Request failure", timedOut ? "timeout" : "internal");
+    const errore = timedOut ? "Verifica Supabase scaduta. Riprova tra poco." : "Errore interno del Copilot.";
+    return new Response(JSON.stringify({ errore }), {
+      status: timedOut ? 504 : 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

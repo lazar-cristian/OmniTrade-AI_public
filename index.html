@@ -1273,23 +1273,14 @@
                     </datalist>
                 </div>
                 <div class="form-group">
-                    <label for="timeframe">Timeframe operativo (intervalli supportati da Yahoo Finance)</label>
-                    <select id="timeframe">
-                        <option value="1m">1 Minuto</option>
-                        <option value="2m">2 Minuti</option>
-                        <option value="5m">5 Minuti (Scalping)</option>
-                        <option value="15m">15 Minuti (Day Trading)</option>
-                        <option value="30m">30 Minuti</option>
-                        <option value="60m">60 Minuti</option>
-                        <option value="1h" selected>1 Ora (Swing Trading)</option>
-                        <option value="90m">90 Minuti</option>
-                        <option value="1d">1 Giorno (Analisi Macro)</option>
-                        <option value="5d">5 Giorni</option>
-                        <option value="1wk">1 Settimana</option>
-                        <option value="1mo">1 Mese</option>
-                        <option value="3mo">3 Mesi</option>
-                    </select>
-                    <input type="text" id="timeframeCustom" aria-label="Timeframe personalizzato" placeholder="…oppure un intervallo supportato (es. 15m, 1h, 1d)" autocomplete="off" spellcheck="false" autocapitalize="off" style="margin-top:8px;">
+                    <label for="timeframe">Timeframe operativo</label>
+                    <input id="timeframe" type="text" list="backtestTimeframes" value="1h" required autocomplete="off" spellcheck="false">
+                    <datalist id="backtestTimeframes">
+                        <option value="1m"><option value="2m"><option value="3m"><option value="5m"><option value="7m">
+                        <option value="15m"><option value="30m"><option value="45m"><option value="1h"><option value="90m">
+                        <option value="2h"><option value="4h"><option value="1d"><option value="5d">
+                        <option value="1wk"><option value="1mo"><option value="3mo">
+                    </datalist>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
@@ -1451,6 +1442,9 @@
                 <div class="form-group"><label for="savedStrategyVersionSelect">Cronologia versioni</label><select id="savedStrategyVersionSelect"><option value="">Seleziona prima una strategia</option></select></div>
                 <div class="form-group" style="align-self:end;"><button class="btn-sec" type="button" onclick="caricaVersioneStrategiaSelezionata()">Carica versione selezionata</button></div>
             </div>
+            <button type="button" class="btn-sec" onclick="duplicaStrategiaSelezionata()">Duplica</button>
+            <button type="button" class="btn-sec" onclick="modificaArchivioStrategia('archive')">Archivia / riattiva</button>
+            <button type="button" class="btn-sec" onclick="modificaArchivioStrategia('delete')">Elimina</button>
             <p class="placeholder-text" id="builderLibraryStatus" style="margin:0;">Ogni salvataggio crea una versione immutabile.</p>
         </aside>
 
@@ -1476,12 +1470,8 @@
                     </div>
                     <div class="form-group">
                         <label for="stratCategoria">Categoria</label>
-                        <select id="stratCategoria">
-                            <option value="Mean Reversion" selected>Mean Reversion (VWAP / Deviazione)</option>
-                            <option value="Trend Following">Trend Following (BOS / MSS)</option>
-                            <option value="Liquidity Sweep">Liquidity Sweep / Order Block</option>
-                            <option value="Breakout">Breakout Volumetrico</option>
-                        </select>
+                        <input type="text" id="stratCategoria" list="strategyCategories" value="Mean Reversion" required>
+                        <datalist id="strategyCategories"><option value="Mean Reversion"><option value="Trend Following"><option value="Liquidity Sweep"><option value="Breakout"></datalist>
                     </div>
                 </div>
                 <div class="form-row">
@@ -1491,12 +1481,7 @@
                     </div>
                     <div class="form-group">
                         <label for="stratTimeframe">Timeframe</label>
-                        <select id="stratTimeframe">
-                            <option value="5m">5 Minuti</option>
-                            <option value="15m" selected>15 Minuti</option>
-                            <option value="1h">1 Ora</option>
-                            <option value="1d">1 Giorno</option>
-                        </select>
+                        <input type="text" id="stratTimeframe" list="backtestTimeframes" value="15m" required>
                     </div>
                 </div>
                 <div class="form-group"><label for="stratDescrizione">Descrizione e note</label><textarea id="stratDescrizione" rows="2" style="width:100%; resize:vertical;" placeholder="Obiettivo, regole e limiti della strategia"></textarea></div>
@@ -1508,11 +1493,27 @@
             </div>
         </div>
 
+        <section class="panel">
+            <h2>Configurazione JSON</h2>
+            <label for="strategyJsonInput">Bozza manuale o generata dall’AI</label>
+            <textarea id="strategyJsonInput" rows="8" spellcheck="false"></textarea>
+            <label for="strategyJsonFile">Apri un file JSON</label>
+            <input id="strategyJsonFile" type="file" accept=".json,application/json" onchange="caricaFileStrategia(this)">
+            <button type="button" class="btn-sec" onclick="importaStrategiaJSON()">Carica nel Builder</button>
+        </section>
+
         <!-- REGOLE IF / THEN (VISUAL BUILDER) -->
         <div class="panel" style="margin-top:20px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
                 <h2 style="margin:0; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Regole di ingresso e gestione del rischio</h2>
                 <button class="btn-sec" style="font-size:14px; padding:6px 12px;" onclick="aggiungiCondizioneVisuale()">Aggiungi condizione IF</button>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group"><label for="stratConditionMode">Combinazione</label>
+                    <select id="stratConditionMode"><option value="AND">Tutte (AND)</option><option value="OR">Almeno una (OR)</option><option value="SEQUENCE">Sequenza su candele distinte</option></select>
+                </div>
+                <div class="form-group"><label for="stratSequenceBars">Finestra sequenza (candele)</label><input id="stratSequenceBars" type="number" value="10" min="2" max="100" step="1"></div>
             </div>
 
             <div id="visualRulesContainer" style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;">
@@ -1549,6 +1550,8 @@
                         <label for="thenDirezione">Direzione Ingresso</label>
                         <select id="thenDirezione">
                             <option value="contrarian" selected>Mean Reversion (Contrarian: Short se sopra VWAP, Long se sotto)</option>
+                            <option value="long">Solo long</option>
+                            <option value="short">Solo short</option>
                             <option value="trend">Trend Following (Long su rottura massimi, Short su minimi)</option>
                         </select>
                     </div>
@@ -1957,6 +1960,19 @@
         <div class="home-hero">
             <div><p class="workspace-picker-label">Impostazioni personali</p><h1>Account Center</h1><p class="placeholder-text" style="margin:6px 0 0;">Profilo, sicurezza, dispositivi e preferenze.</p></div>
         </div>
+        <section class="panel" aria-labelledby="accountInfoTitle">
+            <h2 id="accountInfoTitle">Informazioni</h2>
+            <details><summary>Dati, Backtest Lab e Paper Trading</summary>
+                <p>Il Backtest Lab usa lo storico indicativo Yahoo Finance. Specifica il simbolo dello strumento, ad esempio GC=F per il future COMEX o GLD per l’ETF. Il VWAP richiede volumi. Gli intervalli intraday personalizzati possono essere aggregati solo per criptovalute 24/7, da candele più granulari complete.</p>
+                <p>Il backtest entra sulla candela successiva. Se stop e target sono toccati nella stessa candela senza ordine osservabile, il motore conta lo stop per primo. La simulazione Paper Trading usa bid e ask recenti della stessa quotazione.</p>
+            </details>
+            <details><summary>Strategy Builder e Copilot</summary>
+                <p>Il Builder combina le regole con AND, OR oppure in sequenza su candele distinte. Gli indicatori disponibili sono deviazione VWAP, rapporto volumetrico e sweep OHLC. Gli operatori disponibili sono maggiore, minore e incrocio.</p>
+                <p>Carica un JSON nativo o incollalo nell’editor. Rivedi le bozze generate dall’AI prima di caricarle. Il briefing fattuale resta disponibile se il modello gratuito è in timeout.</p>
+                <p><a href="https://github.com/lazar-cristian/OmniTrade-AI_public/blob/omnitrade-rebuild/STRATEGIE.md" target="_blank" rel="noopener noreferrer">Formato delle strategie ed esempio JSON</a></p>
+            </details>
+        </section>
+
         <div class="dashboard-grid">
             <section class="panel">
                 <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-user-round"></use></svg> Profilo</h2>
@@ -1998,6 +2014,6 @@
 <div id="toastContainer" role="status" aria-live="polite"></div>
 <button type="button" class="copilot-fab" onclick="apriCopilot()" aria-label="Apri AI Copilot"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Chiedi all'AI</button>
 
-<script defer src="./auth.js?v=ui-v2-phase3-strategie-2"></script>
+<script defer src="./auth.js?v=rebuild-backtest-identity-1"></script>
 </body>
 </html>

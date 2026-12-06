@@ -114,3 +114,46 @@ test('backtest comparison applies fees and compounds trade risk, with a zero equ
   assert.equal(calcolaMetricheBacktest(trades,0).sharpe,null);
   assert.ok(Number.isFinite(calcolaMetricheBacktest(Array.from({length:20},(_,i)=>trades[i%2]),0).sharpe));
 });
+
+test('OR and sequence change real engine entries without evaluating both events on the same candle', () => {
+  const candles=[
+    candle(1,94,96,93,95), candle(2,98,100,97,99), candle(3,101,103,100,102),
+    candle(4,101,105,100,104), candle(5,104,106,103,105)
+  ];
+  const strategy={
+    regole_if:[
+      {indicatore:'VWAP_DEV',operatore:'GREATER',valore:4,sessione:'ALL'},
+      {indicatore:'VWAP_DEV',operatore:'LESS',valore:1.5,sessione:'ALL'}
+    ],
+    gestione_then:{direzione:'long',take_profit:'RR_2',stop_loss:'1R'}
+  };
+  const run = mode => calcolaBacktestVWAP(candles,{...settings,strategy:{...strategy,condition_mode:mode,sequence_bars:3}});
+  assert.equal(run('AND').trades.length,0);
+  assert.equal(run('OR').trades[0].entryTime,2);
+  assert.equal(run('SEQUENCE').trades[0].entryTime,3);
+  assert.equal(run('SEQUENCE').trades[0].entry,101);
+});
+
+test('versioned JSON round trip preserves execution and rejects unsupported rules', () => {
+  const block = app.slice(app.indexOf('function parseStrategyDocument'),app.indexOf('async function caricaFileStrategia'));
+  const ticker = app.slice(app.indexOf('function yahooMarketSymbol'),app.indexOf('function verifyYahooChart'));
+  const parse = new Function('validateBuilderStrategy','intervalloBacktestSecondi',
+    ticker + block + ';return parseStrategyDocument;')(validateBuilderStrategy,intervalloBacktestSecondi);
+  const strategy = {
+    schema_version:1,nome:'Sequenza',categoria:'Custom',asset:'BTC-USD',timeframe:'7m',condition_mode:'SEQUENCE',sequence_bars:3,
+    regole_if:[
+      {indicatore:'VWAP_DEV',operatore:'GREATER',valore:4,sessione:'ALL'},
+      {indicatore:'VWAP_DEV',operatore:'LESS',valore:1.5,sessione:'ALL'}
+    ],
+    gestione_then:{direzione:'long',take_profit:'RR_2',stop_loss:'1R'}
+  };
+  const candles=[
+    candle(1,94,96,93,95), candle(2,98,100,97,99), candle(3,101,103,100,102),
+    candle(4,101,105,100,104), candle(5,104,106,103,105)
+  ];
+  const imported = parse(JSON.stringify(strategy));
+  assert.deepEqual(calcolaBacktestVWAP(candles,{...settings,strategy:imported}),
+    calcolaBacktestVWAP(candles,{...settings,strategy}));
+  assert.throws(() => parse(JSON.stringify({...strategy, schema_version:2})),/Versione/);
+  assert.throws(() => parse(JSON.stringify({...strategy, trailing_stop:1})),/Campo non supportato/);
+});
