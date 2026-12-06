@@ -8,7 +8,7 @@ const code = source.slice(source.indexOf('const marketQuoteCache'), source.index
 const { normalizzaQuota, quotaYahoo, quotaCoinbase, quotaUtilizzabilePaper } = new Function(code + ';return {normalizzaQuota,quotaYahoo,quotaCoinbase,quotaUtilizzabilePaper};')();
 test('spot quote expires after 60 seconds', () => {
   const now = Date.now();
-  const q = quotaCoinbase({price:'100.5',time:new Date(now-1000).toISOString()});
+  const q = quotaCoinbase({price:'100.5',bid:'100',ask:'101',time:new Date(now-1000).toISOString()});
   assert.equal(q.price,100.5);
   assert.equal(q.source,'Coinbase Exchange');
   assert.equal(quotaUtilizzabilePaper(q,now),true);
@@ -31,4 +31,15 @@ test('old quote retains original observation time', () => {
   const q = normalizzaQuota({price:100,quotedAt:now-3600000,kind:'indicative'},now);
   assert.equal(q.freshness,'stale');
   assert.equal(q.quotedAt,now-3600000);
+});
+test('paper requires valid bid and ask, including after quote cache normalization', () => {
+  const now = Date.now();
+  const ticker = {price:'100',time:new Date(now).toISOString()};
+  for (const spread of [{}, {bid:101,ask:99}, {bid:0,ask:101}, {bid:99,ask:Infinity}]) {
+    assert.equal(quotaUtilizzabilePaper(quotaCoinbase({...ticker,...spread}), now), false);
+  }
+  const cached = normalizzaQuota(quotaCoinbase({...ticker,bid:'99',ask:'101'}),now);
+  assert.equal(cached.bid,99);
+  assert.equal(cached.ask,101);
+  assert.equal(quotaUtilizzabilePaper(cached,now),true);
 });

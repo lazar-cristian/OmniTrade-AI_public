@@ -70,7 +70,12 @@ Deno.serve(async (req: Request) => {
     }
 
     // Allowlist: nessun URL arbitrario dal client.
-    const officialFeeds: Record<string, { url: string; contentType: string }> = {
+    const officialFeeds: Record<string, { url: string; contentType: string; userAgent?: string }> = {
+      "nvidia-filings": {
+        url: "https://data.sec.gov/submissions/CIK0001045810.json",
+        contentType: "application/json",
+        userAgent: "OmniTradeAI/1.0 (+https://github.com/lazar-cristian/OmniTrade-AI_public)",
+      },
       "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
       "fed-calendar": { url: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", contentType: "text/html" },
       "ecb-calendar": { url: "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html", contentType: "text/html" },
@@ -79,8 +84,11 @@ Deno.serve(async (req: Request) => {
     };
     if (tipo && Object.hasOwn(officialFeeds, tipo)) {
       const feed = officialFeeds[tipo];
-      const response = await fetch(feed.url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": USER_AGENT } });
-      if (!response.ok) return rispostaErrore("Fonte ufficiale non disponibile", 502);
+      const response = await fetch(feed.url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": feed.userAgent || USER_AGENT } });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return rispostaErrore(`Fonte ufficiale non disponibile (HTTP ${response.status})`, 502);
+      }
       const body = await response.text();
       if (body.length > 2000000) return rispostaErrore("Feed troppo grande", 502);
       return new Response(body, { headers: { ...corsHeaders, "Content-Type": feed.contentType, "Cache-Control": "public, max-age=300" } });

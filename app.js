@@ -74,13 +74,18 @@ async function fetchConFallback(tipo, params, urlDiretto) {
     if(!session?.access_token)throw Error('Sessione non disponibile per dati di mercato');
     const attempts = [{ url: edgeUrl, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + session.access_token } }];
     if (tipo === 'yahoo' && params.ticker) attempts.push({ url: urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com') });
+    let failure = '';
     for (const attempt of attempts) {
         try {
             const response = await fetch(attempt.url, { headers: attempt.headers, cache: 'no-store', signal: AbortSignal.timeout(7000) });
             if (response.ok) return response;
+            const detail = response.status === 502 && tipo.endsWith('-calendar')
+                ? (await response.json().catch(() => null))?.errore
+                : null;
+            failure = detail || 'HTTP ' + response.status;
         } catch (error) { console.warn('[Market Data]', tipo, error.message); }
     }
-    throw new Error('Fonte non disponibile: ' + tipo);
+    throw new Error('Fonte non disponibile: ' + tipo + (failure ? ' (' + failure + ')' : ''));
 }
 
 /* ============ AUTENTICAZIONE: LOGIN / REGISTRAZIONE REALE ============
@@ -463,12 +468,10 @@ const WORKSPACE_DEFAULT_VIEW = {
 };
 const DATA_SOURCE_DISCLOSURES = Object.freeze({
     yahoo: 'Fonte: Yahoo Finance. Dati richiesti all’apertura/aggiornamento; i grafici VWAP si aggiornano ogni 60 secondi mentre la vista è aperta. Non è un feed streaming: ritardi, copertura e profondità storica variano per ticker e disponibilità del provider.',
-    tradingview: 'Fonte: widget TradingView. Copertura, simboli equivalenti e frequenza di aggiornamento sono controllati dal provider e non garantiti dall’app.',
-    'tradingview-calendar': 'Fonte: calendario TradingView. Orari, copertura e aggiornamento sono gestiti dal widget; verifica gli eventi presso la fonte prima di operare.',
     'investing-rss': 'Fonte: RSS Investing.com. Polling ogni 60 secondi mentre Macro & News è aperto; mostra titolo e link, non il testo integrale. Disponibilità, copertura e timestamp dipendono dal feed.',
     binance: 'Fonte: API pubblica Binance. Snapshot ogni 4 secondi su desktop / 8 secondi su mobile all’avvio del polling, solo per coppie crypto quotate su Binance; book limitato e specifico dell’exchange, non è un feed di esecuzione.',
     'portfolio-prices': 'Prezzi indicativi (inserimento e P&L latente): Binance per coppie crypto riconosciute, Yahoo Finance per gli altri ticker; richiesti su azione o quando il portfolio viene ricalcolato, non in streaming. Copertura e ritardi dipendono dal provider.',
-    'manual-macro': 'Promemoria macro inseriti manualmente (se configurati; separati dal calendario TradingView): non sono verificati né aggiornati da TradingView o Investing.com. I promemoria ripetono i dati e l’orario salvati; verifica fonte primaria e fuso orario.'
+    'manual-macro': 'Promemoria macro inseriti manualmente (se configurati). I promemoria ripetono i dati e l’orario salvati; verifica fonte primaria e fuso orario.'
 });
 const DAILY_FOCUS_ACTIONS = {
     analyze: [
@@ -689,7 +692,6 @@ function switchView(viewId, element) {
     if (viewId === 'account') aggiornaAccountCenter();
     if (viewId === 'dashboardHome') {
         aggiornaFocusGiornaliero();
-        renderCalendarioEconomico('homeMacroCalendar');
         Promise.allSettled([ricalcolaPortafoglio(), calcolaMarketRegime(true)])
             .then(() => generaBriefingGiornaliero());
     }
@@ -863,7 +865,11 @@ const marketQuoteCache = new Map();
 const marketQuotePending = new Map();
 const cryptoSpotProducts = new Set(['BTC-USD', 'ETH-USD', 'XRP-USD', 'SOL-USD', 'ADA-USD', 'DOGE-USD', 'LTC-USD']);
 
-function normalizzaQuota({ price, quotedAt, source, currency, kind }, now = Date.now()) {
+function spreadValido(bid, ask) {
+    return Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask >= bid;
+}
+
+function normalizzaQuota({ price, quotedAt, source, currency, kind, bid, ask }, now = Date.now()) {
     price = Number(price);
     quotedAt = Number(quotedAt);
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quotedAt) || quotedAt <= 0 || quotedAt > now + 5000) {
@@ -871,7 +877,12 @@ function normalizzaQuota({ price, quotedAt, source, currency, kind }, now = Date
     }
     const ageMs = Math.max(0, now - quotedAt);
     const freshness = kind === 'spot' ? (ageMs <= 60000 ? 'fresh' : 'stale') : (ageMs <= 900000 ? 'indicative' : 'stale');
-    return { price, quotedAt, source, currency, kind, freshness, fetchedAt: now };
+    const quote = { price, quotedAt, source, currency, kind, freshness, fetchedAt: now };
+    if (kind === 'spot' && spreadValido(Number(bid), Number(ask))) {
+        quote.bid = Number(bid);
+        quote.ask = Number(ask);
+    }
+    return quote;
 }
 
 function quotaYahoo(json) {
@@ -885,7 +896,7 @@ function quotaYahoo(json) {
 
 function quotaCoinbase(json) {
     return normalizzaQuota({ price: json?.price, quotedAt: Date.parse(json?.time), source: 'Coinbase Exchange',
-        currency: 'USD', kind: 'spot' });
+        currency: 'USD', kind: 'spot', bid: json?.bid, ask: json?.ask });
 }
 
 async function caricaQuotaMercato(ticker) {
@@ -924,7 +935,7 @@ async function ottieniUltimoPrezzo(ticker) {
 }
 
 function quotaUtilizzabilePaper(quote, now = Date.now()) {
-    return quote.kind === 'spot' && quote.currency === 'USD' &&
+    return quote.kind === 'spot' && quote.currency === 'USD' && spreadValido(quote.bid, quote.ask) &&
         quote.quotedAt <= now + 5000 && now - quote.quotedAt <= 60000;
 }
 
@@ -3195,11 +3206,12 @@ const PAPER_FEE = 0.0005;
 const PAPER_SLIPPAGE = 0.0002;
 function newPaperState() { return {saldo:100000,pnlRealizzato:0,posizioni:[],storico:[]}; }
 function paperMargin(p) { return p.prezzoIngresso*p.quantita; }
-function paperFill(price, direction, closing=false) {
-    return price*(1+PAPER_SLIPPAGE*((direction==='long')!==closing?1:-1));
+function paperFill(quote, direction, closing = false) {
+    const buy = (direction === 'long') !== closing;
+    return buy ? quote.ask * (1 + PAPER_SLIPPAGE) : quote.bid * (1 - PAPER_SLIPPAGE);
 }
-function paperCloseCalc(p, price) {
-    const exit=paperFill(price,p.direzione,true);
+function paperCloseCalc(p, quote) {
+    const exit=paperFill(quote,p.direzione,true);
     const gross=(exit-p.prezzoIngresso)*(p.direzione==='long'?1:-1)*p.quantita*p.leva;
     const exitFee=exit*p.quantita*p.leva*PAPER_FEE;
     return {exit,gross,exitFee,net:gross-p.commissione-exitFee};
@@ -3210,7 +3222,7 @@ function paperFunds(state, marks) {
         margin+=paperMargin(p);
         const quote=marks.get(p.ticker);
         if(!quote || !quotaUtilizzabilePaper(quote)) {complete=false;continue;}
-        const closing=paperCloseCalc(p,quote.price);
+        const closing=paperCloseCalc(p,quote);
         unrealized+=closing.gross-closing.exitFee;
     }
     return {margin,unrealized:complete?unrealized:null,equity:complete?state.saldo+unrealized:null,
@@ -3280,14 +3292,14 @@ async function eseguiOrdinePaper(direzione) {
         await ensurePaperAccount();
         const [quota]=await Promise.all([ottieniQuotaMercato(ticker),refreshPaperMarks()]);
         aggiornaStatoQuotaPaper(quota,ticker);
-        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot USD recente non disponibile');
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot USD recente con bid e ask non disponibile');
         paperMarks.set(ticker,quota);
-        const price=paperFill(quota.price,direzione);
+        const price=paperFill(quota,direzione);
         const fee=price*qty*leva*PAPER_FEE;
         const margin=price*qty;
         const funds=paperFunds(paperState,paperMarks);
         if(!Number.isFinite(fee+margin)||funds.available===null||funds.available<margin+fee)throw new Error('Margine disponibile insufficiente o quotazioni aperte non verificabili');
-        const p={id:crypto.randomUUID(),ticker,direzione,quantita:qty,leva,prezzoIngresso:price,commissione:fee,apertaIl:new Date().toISOString(),source:quota.source,quotedAt:quota.quotedAt};
+        const p={id:crypto.randomUUID(),ticker,direzione,quantita:qty,leva,prezzoIngresso:price,commissione:fee,apertaIl:new Date().toISOString(),source:quota.source,quotedAt:quota.quotedAt,entryBid:quota.bid,entryAsk:quota.ask};
         salvaPaperState({...paperState,saldo:paperState.saldo-fee,posizioni:[...paperState.posizioni,p]});
         toast('Ordine simulato eseguito su '+ticker,'success');
     }catch(error){toast('Ordine non eseguito: '+error.message,'error');}
@@ -3302,13 +3314,13 @@ async function chiudiPosizionePaper(id) {
         if(!p)return;
         const quota=await ottieniQuotaMercato(p.ticker);
         aggiornaStatoQuotaPaper(quota,p.ticker);
-        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot recente non disponibile');
-        const c=paperCloseCalc(p,quota.price);
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot recente con bid e ask non disponibile');
+        const c=paperCloseCalc(p,quota);
         if(!Number.isFinite(c.net))throw new Error('P&L non valido');
         paperMarks.set(p.ticker,quota);
         salvaPaperState({...paperState,saldo:paperState.saldo+c.gross-c.exitFee,pnlRealizzato:paperState.pnlRealizzato+c.net,
             posizioni:paperState.posizioni.filter(x=>x.id!==id),
-            storico:[...paperState.storico,{...p,prezzoUscita:c.exit,commissioneUscita:c.exitFee,pnlNetto:c.net,chiusaIl:new Date().toISOString(),exitSource:quota.source,exitQuotedAt:quota.quotedAt}]});
+            storico:[...paperState.storico,{...p,prezzoUscita:c.exit,commissioneUscita:c.exitFee,pnlNetto:c.net,chiusaIl:new Date().toISOString(),exitSource:quota.source,exitQuotedAt:quota.quotedAt,exitBid:quota.bid,exitAsk:quota.ask}]});
         toast('Posizione chiusa. P&L netto: '+c.net.toFixed(2)+' USD','success');
     }catch(error){toast('Posizione non chiusa: '+error.message,'error');}
     finally{paperBusy=false;}
@@ -3316,7 +3328,8 @@ async function chiudiPosizionePaper(id) {
 function aggiornaStatoQuotaPaper(quota,ticker) {
     const status=document.getElementById('paperQuoteStatus');
     if(!status)return;
-    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+' · '+briefingTime(quota.quotedAt);
+    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+' · '+briefingTime(quota.quotedAt)
+        +(spreadValido(quota.bid,quota.ask)?' · Bid '+quota.bid+' / Ask '+quota.ask:' · Spread non disponibile');
     status.classList.toggle('is-stale',!quotaUtilizzabilePaper(quota));
 }
 function aggiornaTabellaPaperTrading() {
@@ -3330,12 +3343,12 @@ function aggiornaTabellaPaperTrading() {
     const funds=paperFunds(paperState,paperMarks);
     const rows=paperState.posizioni.map(p=>{
         const q=paperMarks.get(p.ticker),live=q&&quotaUtilizzabilePaper(q);
-        const pnl=live?paperCloseCalc(p,q.price).net:null;
+        const pnl=live?paperCloseCalc(p,q).net:null;
         return '<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+' '+p.leva+'x</td><td>'+p.quantita+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(live?q.price:null)+'</td><td>'+money(pnl)+'</td><td>'+ (live?escapeHtml(briefingTime(q.quotedAt)):'N/D')+'</td><td><button class="btn-sec" data-paper-close="'+escapeHtml(p.id)+'">Chiudi</button></td></tr>';
     }).join('');
     const history=paperState.storico.slice(-100).reverse().map(p=>'<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(p.prezzoUscita)+'</td><td>'+money(p.pnlNetto)+'</td><td>'+escapeHtml(briefingTime(p.chiusaIl))+'</td></tr>').join('');
     wrap.innerHTML='<p>Equity: '+money(funds.equity)+' · Margine impegnato: '+money(funds.margin)+' · Disponibile: '+money(funds.available)+' · P&L non realizzato (al netto del costo di uscita): '+money(funds.unrealized)+'</p>'+
-      '<p>Simulazione locale crypto spot USD; leva sintetica, non replica un broker. Commissioni e slippage fissi; liquidazione e funding non simulati. Quantità indica unità base prima della leva.</p>'+
+      '<p>Simulazione locale crypto spot USD; leva sintetica, non replica un broker. Prezzi simulati sul bid o ask Coinbase con slippage fisso dello 0,02% e commissione dello 0,05% per lato. Profondità, liquidazione e funding non simulati. Quantità indica unità base prima della leva.</p>'+
       '<button class="btn-sec" id="paperRefreshQuotes">Aggiorna quotazioni</button>'+
       '<div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo</th><th>P&L netto</th><th>Dato del</th><th>Azione</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
       '<h3>Operazioni chiuse (ultime 100)</h3><div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Ingresso</th><th>Uscita</th><th>P&L netto</th><th>Chiusura</th></tr></thead><tbody>'+history+'</tbody></table></div>';
@@ -3388,8 +3401,10 @@ async function inviaRichiestaAICopilot(promptText, { level = 'trading', context 
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
+            apikey: SUPABASE_PUBLISHABLE_KEY,
             'Authorization': 'Bearer ' + session.access_token
         },
+        signal: AbortSignal.timeout(38000),
         body: JSON.stringify({ messaggio: promptText, livello: level, contesto: String(contextText).slice(0, 15000), formato: format })
     });
     const dati = await resp.json().catch(() => ({}));
@@ -3427,33 +3442,6 @@ async function preparaContestoCopilot() {
         })());
     }
     const reportDate = dataLocaleIso();
-    const macroSnapshot = window.omnitradeMacroEventsSnapshot;
-    if (!macroSnapshot || macroSnapshot.date !== reportDate || now - Number(macroSnapshot.fetchedAt || 0) > 300000) {
-        tasks.push((async () => {
-            const current = new Date();
-            const endOfDay = new Date(current);
-            endOfDay.setHours(23, 59, 59, 999);
-            try {
-                const { data, error } = await sb.from('macro_calendar_events')
-                    .select('title,currency,impact,event_at')
-                    .eq('is_active', true)
-                    .gte('event_at', current.toISOString())
-                    .lte('event_at', endOfDay.toISOString())
-                    .order('event_at', { ascending: true })
-                    .limit(20);
-                if (error) throw error;
-                window.omnitradeMacroEventsSnapshot = {
-                    date: reportDate,
-                    fetchedAt: Date.now(),
-                    events: data || []
-                };
-                delete window.omnitradeMacroEventsContextError;
-            } catch (error) {
-                window.omnitradeMacroEventsSnapshot = { date: reportDate, fetchedAt: Date.now(), events: [] };
-                window.omnitradeMacroEventsContextError = error.message;
-            }
-        })());
-    }
     tasks.push(loadMarketIntelligence().catch(()=>null));
     await Promise.allSettled(tasks);
     return costruisciContestoCopilot();
@@ -3489,7 +3477,6 @@ function costruisciContestoCopilot() {
     const sessionFilter = getValue('sessionFilter');
     const timeframe = getValue('timeframeCustom') || getValue('timeframe');
     const orderBook = window.omnitradeOrderBookSnapshot || null;
-    const macroEvents = window.omnitradeMacroEventsSnapshot?.events || [];
     const context = [
         intelligenceCache ? buildMarketBriefing(intelligenceCache, window.omnitradeRegimeContextError ? null : regime) : 'Intelligence pubblica non disponibile.',
         `Pagina: ${viewTitles[activeView?.id?.replace('view-', '')] || 'OmniTrade AI'}`,
@@ -3502,10 +3489,6 @@ function costruisciContestoCopilot() {
         window.omnitradePortfolioContextError ? `Portfolio non disponibile: ${window.omnitradePortfolioContextError}` : '',
         regime ? `Market Regime: ${regime.label}, score ${regime.score}/100, aggiornato ${regime.updatedAt}; variazioni osservate: ${regime.changes}; variazioni dei soli proxy tracciati: ${regime.assetChanges.map(item => `${item.asset} ${item.change >= 0 ? '+' : ''}${Number.isFinite(item.change) ? item.change.toFixed(2)+'%' : 'N/D'}`).join(', ')}.` : 'Market Regime: non disponibile.',
         window.omnitradeRegimeContextError ? `Errore Market Regime: ${window.omnitradeRegimeContextError}` : '',
-        macroEvents.length
-            ? `Promemoria macro manuali ancora in programma oggi (non verificati automaticamente): ${JSON.stringify(macroEvents.map(event => ({ title: event.title, currency: event.currency, impact: event.impact, localTime: new Date(event.event_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) })))}.`
-            : 'Promemoria macro manuali di oggi: nessuno disponibile o nessun evento futuro inserito.',
-        window.omnitradeMacroEventsContextError ? `Eventi macro manuali non leggibili: ${window.omnitradeMacroEventsContextError}` : '',
         flow ? `Flow Score: ${flow.bias} ${flow.score}/100 per ${flow.asset}; copertura ${flow.coverage}; componenti ${flow.components.map(item => `${item.name} ${item.score}/100`).join(', ')}.` : '',
         orderBook ? `Order book: snapshot ${orderBook.symbol} delle ${new Date(orderBook.updatedAt).toLocaleTimeString('it-IT')}; limitato alle prime 8 fasce Binance.` : '',
         journal ? `Trader Memory basata sugli ultimi ${journal.sampleSize} trade caricati: ${journal.closedCount} chiusi, P&L realizzato ${formatJournalPnl(journal.realizedPnl)}, win rate ${journal.winRate == null ? 'N/D' : `${journal.winRate.toFixed(1)}%`}; gruppi migliori/peggiori: ${JSON.stringify({ bestStrategy: journal.bestStrategy, worstStrategy: journal.worstStrategy, bestSession: journal.bestSession, worstSession: journal.worstSession, bestPattern: journal.bestPattern, recurringMistakes: journal.recurringMistakes })}; trade recenti: ${JSON.stringify(journal.recentTrades).slice(0, 5200)}.` : 'Trader Memory: Journal non caricato o non disponibile.',
@@ -3574,7 +3557,7 @@ document.addEventListener('keydown', event => {
 const briefingWatchlist = [
     ['SPX','^GSPC'], ['NDX','^NDX'], ['DJI','^DJI'], ['BTCUSD','BTC-USD'],
     ['XRPUSD','XRP-USD'], ['XAUUSD (future proxy)','GC=F'], ['DXY','DX-Y.NYB'],
-    ['EURUSD','EURUSD=X'], ['WTI (future proxy)','CL=F'], ['Rame (future proxy)','HG=F']
+    ['EURUSD','EURUSD=X'], ['WTI (future proxy)','CL=F'], ['Rame (future proxy)','HG=F'], ['Nvidia','NVDA'], ['Tecnologia (ETF XLK)','XLK']
 ];
 const briefingTime = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'});
 function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
@@ -3591,6 +3574,8 @@ function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
         if (!title || !date) continue;
         const v = date[2];
         const target = Date.UTC(+v.slice(0,4), +v.slice(4,6)-1, +v.slice(6,8), +v.slice(9,11), +v.slice(11,13), +v.slice(13,15));
+        const canonical = new Date(target).toISOString().slice(0, 19).replace(/[-:]/g, '');
+        if (canonical !== v.slice(0, 15)) continue;
         let time = target;
         if (!v.endsWith('Z')) {
             // BLS pubblica gli orari in Eastern Time. Gestione DST via Intl.
@@ -3602,11 +3587,11 @@ function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
             }
         }
         parsed++;
-        if (/^STATUS:CANCELLED/m.test(chunk)) continue;
+        if (/^STATUS:CANCELLED\s*$/im.test(chunk)) continue;
         if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source:effectiveSource});
     }
     if (!parsed) throw new Error('Calendario '+source+' senza date leggibili');
-    return events.sort((a,b)=>a.time-b.time).slice(0,15);
+    return events.sort((a,b)=>a.time-b.time);
 }
 // Calendari ufficiali: date senza orario quando la fonte non lo pubblica.
 const calendarSources = ['BLS','BEA','FOMC','BCE riunioni'];
@@ -3645,16 +3630,95 @@ function parseOfficialNews(raw, source, now = Date.now()) {
     }).filter(item=>item.title && Number.isFinite(item.time) && item.time<=now && item.time>=now-72*3600000)
         .sort((a,b)=>b.time-a.time).slice(0,5);
 }
+function parseNvidiaFilings(raw, now = Date.now()) {
+    const recent = JSON.parse(raw)?.filings?.recent;
+    if (!Array.isArray(recent?.form) || !Array.isArray(recent.acceptanceDateTime) || !Array.isArray(recent.accessionNumber)) {
+        throw new Error('Dati SEC non leggibili');
+    }
+    const forms = new Set(['8-K', '8-K/A', '10-Q', '10-Q/A', '10-K', '10-K/A']);
+    const seen = new Set();
+    const filings = [];
+    for (const [index, form] of recent.form.entries()) {
+        const accession = recent.accessionNumber[index];
+        const accepted = recent.acceptanceDateTime[index];
+        if (!forms.has(form) || !/^\d{10}-\d{2}-\d{6}$/.test(accession) || !/(Z|[+-]\d{2}:\d{2})$/.test(accepted)) continue;
+        const time = Date.parse(accepted);
+        if (!Number.isFinite(time) || time > now || time < now - 72 * 3600000 || seen.has(accession)) continue;
+        seen.add(accession);
+        filings.push({
+            title: 'Nvidia — deposito SEC ' + form,
+            time,
+            source: 'SEC / Nvidia',
+            url: 'https://www.sec.gov/Archives/edgar/data/1045810/' + accession.replace(/-/g, '') + '/' + accession + '-index.htm'
+        });
+    }
+    return filings.sort((a, b) => b.time - a.time).slice(0, 5);
+}
+
 function briefingMarketObservation(json, label, now = Date.now()) {
     const result = json?.chart?.result?.[0];
     const quote = quotaYahoo(json);
     const zone = result.meta.exchangeTimezoneName || 'UTC';
-    const day = value => new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
-    const lastDay = day(quote.quotedAt);
-    const previous = (result.timestamp || []).map((time,i)=>({time:time*1000,close:result.indicators?.quote?.[0]?.close?.[i]}))
-        .filter(x=>Number.isFinite(x.time)&& x.time>0 && x.time<quote.quotedAt && day(x.time)!==lastDay && Number.isFinite(x.close)&&x.close>0)
-        .sort((a,b)=>b.time-a.time)[0];
-    return { label, ...quote, change:previous && now-quote.quotedAt<=4*86400000 ? (quote.price/previous.close-1)*100:null };
+    const formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const lastDay = formatter.format(quote.quotedAt);
+    const sessions = new Map();
+    const closes = result.indicators?.quote?.[0]?.close || [];
+    for (const [index, timestamp] of (result.timestamp || []).entries()) {
+        const time = timestamp * 1000;
+        const close = closes[index];
+        if (!Number.isFinite(time) || time <= 0 || time >= quote.quotedAt || !Number.isFinite(close) || close <= 0) continue;
+        const day = formatter.format(time);
+        if (day >= lastDay || time <= (sessions.get(day)?.time || 0)) continue;
+        sessions.set(day, { day, time, close });
+    }
+    const daily = [...sessions.values()].sort((a, b) => a.time - b.time);
+    const previous = daily.at(-1);
+    return {
+        label,
+        ...quote,
+        daily,
+        change: previous && now - quote.quotedAt <= 4 * 86400000 ? (quote.price / previous.close - 1) * 100 : null
+    };
+}
+
+function briefingDailyMetrics(daily = [], now = Date.now()) {
+    const sessions = daily.slice(-21);
+    if (sessions.length < 21 || now - sessions.at(-1).time > 7 * 86400000) return null;
+    const returns = new Map();
+    for (let index = 1; index < sessions.length; index++) {
+        const previous = sessions[index - 1];
+        const current = sessions[index];
+        returns.set(previous.day + '/' + current.day, current.close / previous.close - 1);
+    }
+    const values = [...returns.values()];
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
+    return {
+        returns,
+        volatility: Math.sqrt(variance) * 100,
+        momentum: (sessions.at(-1).close / sessions[0].close - 1) * 100
+    };
+}
+
+function briefingCorrelation(first, second) {
+    const pairs = [...first].filter(([interval]) => second.has(interval))
+        .map(([interval, value]) => [value, second.get(interval)]);
+    if (pairs.length < 10) return null;
+    const [sumX, sumY] = pairs.reduce(([x, y], pair) => [x + pair[0], y + pair[1]], [0, 0]);
+    const meanX = sumX / pairs.length;
+    const meanY = sumY / pairs.length;
+    let covariance = 0;
+    let varianceX = 0;
+    let varianceY = 0;
+    for (const [x, y] of pairs) {
+        const dx = x - meanX;
+        const dy = y - meanY;
+        covariance += dx * dy;
+        varianceX += dx ** 2;
+        varianceY += dy ** 2;
+    }
+    if (varianceX === 0 || varianceY === 0) return null;
+    return { value: Math.max(-1, Math.min(1, covariance / Math.sqrt(varianceX * varianceY))), count: pairs.length };
 }
 let intelligenceCache = null;
 let briefingInterpretationCache = null;
@@ -3669,19 +3733,20 @@ async function loadMarketIntelligence(force = false) {
             ['FOMC','fed-calendar',raw=>parseCentralBankCalendar(raw,'FOMC')],
             ['BCE riunioni','ecb-calendar',raw=>parseCentralBankCalendar(raw,'BCE riunioni')],
             ['Federal Reserve','fed-news',raw=>parseOfficialNews(raw,'Federal Reserve')],
-            ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')]
+            ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')],
+            ['SEC / Nvidia','nvidia-filings',parseNvidiaFilings]
         ];
         const official = Promise.all(feeds.map(async ([source,type,parse])=>{
             try {
                 const resp = await fetchConFallback(type,{},'');
                 return {source, ok:true, items:parse(await resp.text())};
-            } catch (_) { return {source,ok:false,items:[]}; }
+            } catch (error) { return {source,ok:false,items:[],error:error.message}; }
         }));
         const assets = [];
         for(let i=0;i<briefingWatchlist.length;i+=5) {
             assets.push(...await Promise.all(briefingWatchlist.slice(i,i+5).map(async ([label,ticker])=>{
                 try {
-                    const data = await fetchYahooChart(ticker,'1d','5d');
+                    const data = await fetchYahooChart(ticker,'1d','3mo');
                     return briefingMarketObservation(data,label);
                 } catch (_) {return {label, unavailable:true};}
             })));
@@ -3705,22 +3770,46 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
     lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
     for(const source of calendarSources){
         const calendar=snapshot.results.find(x=>x.source===source);
-        if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.');
+        if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.'+(calendar?.error ? ' '+calendar.error : ''));
         else if(!calendar.items.length)lines.push('Nessuna pubblicazione '+source+' rilevata nell’intervallo.');
     }
     const upcoming=snapshot.results.filter(x=>calendarSources.includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.dateOnly || (x.time>=now&&x.time<=now+72*3600000)).sort((a,b)=>a.time-b.time);
     for(const e of upcoming)lines.push((e.dateOnly ? e.dateOnly.split('-').reverse().join('/')+' (orario non pubblicato)' : briefingTime(e.time))+' — '+e.title+' ['+e.source+']');
-    lines.push('Copertura calendario: BLS, BEA, FOMC e BCE; dati societari non ancora coperti automaticamente.');
+    lines.push('Copertura calendario: BLS, BEA, FOMC e BCE. Le date dei prossimi risultati societari non sono coperte.');
     lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');
     for(const feed of snapshot.results.filter(x=>!calendarSources.includes(x.source))) {
         if(!feed.ok) lines.push(feed.source+': fonte non disponibile.');
         else if(!feed.items.length) lines.push(feed.source+': nessun comunicato recente rilevato.');
-        else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']');
+        else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']'+(item.url ? ' '+item.url : ''));
     }
     lines.push('', 'RISCHI E FORZA RELATIVA');
     const comparable = snapshot.assets.filter(x=>!x.unavailable&&now-x.quotedAt<=900000&&Number.isFinite(x.change)).sort((a,b)=>b.change-a.change);
     lines.push(comparable.length>=2 ? 'Tra le quotazioni indicative recenti: maggiore variazione '+comparable[0].label+', minore '+comparable.at(-1).label+'. Orari e mercati possono differire.' : 'Confronto non affidabile: dati recenti insufficienti.');
     lines.push('VIX, DXY e Treasury: consultare il regime sopra. Nessuna causalità verificata; dati indicativi, non feed di esecuzione.');
+    lines.push('', 'MOMENTUM, VOLATILITÀ E CORRELAZIONI');
+    const metrics = new Map(snapshot.assets.map(asset => [asset.label, briefingDailyMetrics(asset.daily, now)]));
+    for (const [label, metric] of metrics) {
+        if (metric) lines.push(label + ': momentum ' + metric.momentum.toFixed(2) + '% | volatilità giornaliera ' + metric.volatility.toFixed(2) + '% (20 rendimenti).');
+    }
+    if (![...metrics.values()].some(Boolean)) lines.push('Serie giornaliere recenti insufficienti per le metriche.');
+    for (const label of ['NDX', 'DXY', 'BTCUSD', 'Nvidia']) {
+        const base = metrics.get('SPX');
+        const other = metrics.get(label);
+        const correlation = base && other && briefingCorrelation(base.returns, other.returns);
+        lines.push('SPX / ' + label + ': ' + (correlation
+            ? correlation.value.toFixed(2) + ' (' + correlation.count + ' intervalli comuni)'
+            : 'correlazione non disponibile'));
+    }
+    lines.push('Chiusure Yahoo Finance per data della sede di negoziazione. Gli orari di chiusura possono differire.');
+    lines.push('', 'SCENARI CONDIZIONALI');
+    const quotes = new Map(comparable.map(asset => [asset.label, asset.change]));
+    if (['SPX', 'NDX', 'DXY'].every(label => quotes.has(label))) {
+        lines.push('Se SPX e NDX si muovono nella stessa direzione, verifica se DXY conferma o diverge prima di estendere la lettura ad altri mercati.');
+        if (quotes.get('SPX') * quotes.get('NDX') < 0) lines.push('SPX e NDX divergono nello snapshot: verifica se il movimento si estende oltre la tecnologia.');
+    } else {
+        lines.push('Conferma intermarket non valutabile: servono variazioni recenti di SPX, NDX e DXY.');
+    }
+    if (upcoming.length) lines.push('Dopo il prossimo evento in elenco, confronta le quotazioni prima e dopo il rilascio. Una variazione concomitante non stabilisce la causa.');
     return lines.join('\n');
 }
 
@@ -4328,121 +4417,55 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
     }
 }
 
-/* ============ WIDGET TRADINGVIEW ============ */
-function convertiTickerTradingView(tickerInput) {
-    const t = tickerInput.trim().toUpperCase();
-    if (t.endsWith('-USD')) return 'BINANCE:' + t.replace('-USD', '') + 'USDT';
-    if (t.endsWith('=X')) return 'FX:' + t.replace('=X', '');
-    if (t === '^GSPC') return 'SP:SPX';
-    if (t === '^DJI') return 'TVC:DJI';
-    if (t === '^IXIC') return 'NASDAQ:IXIC';
-    if (t === '^NDX') return 'NASDAQ:NDX';
-    if (t === '^VIX') return 'TVC:VIX';
-    if (t === 'GC=F') return 'TVC:GOLD';
-    if (t === 'CL=F') return 'TVC:USOIL';
-    if (t === 'DX-Y.NYB') return 'TVC:DXY';
-    if (t.startsWith('^')) return 'TVC:' + t.slice(1);
-    return t;
-}
+/* ============ VOLUMETRICA ============ */
+let richiestaVolumetrica = 0;
+async function caricaVolumetrica() {
+    const ticker = document.getElementById('volTicker').value.trim().toUpperCase() || 'BTC-USD';
+    const request = ++richiestaVolumetrica;
+    const analysis = document.getElementById('tvTechAnalysis');
+    const info = document.getElementById('tvSymbolInfo');
+    const chart = document.getElementById('tvVolumeChart');
+    analysis.textContent = 'Caricamento serie storica…';
+    info.textContent = '';
+    vwapChartInstances.volumeStorico?.destroy();
+    delete vwapChartInstances.volumeStorico;
+    chart.replaceChildren();
+    aggiornaOrderBook(ticker);
 
-// Update these pins only after reviewing the upstream widget assets.
-const TRADINGVIEW_SCRIPT_INTEGRITY = {
-    'embed-widget-advanced-chart.js': 'sha384-I2JQrkwUsaPH7iMpze79CX7/WP4C17JmEkP9tJycLTuxjUW5/8kFCyyXEXjxR2Hb',
-    'embed-widget-technical-analysis.js': 'sha384-2CJECwj2KmxNnVad+hh2boQ1+XzDwOKz6ME+n0piRRQDT0q91iHAIGHMm9V9qM4H',
-    'embed-widget-symbol-info.js': 'sha384-/ebsPFP3FqMDo3/dCelqf8NLdPuxoKxY5ZBOZgfT2/LRBKgjkjBDhWCOCEnIlLBE',
-    'embed-widget-timeline.js': 'sha384-25J+3GDyLeePhAiOmgq6tncTngAlIbiSXx9xm0j4x5R1nhqQro57mwTKP4E9F/py',
-    'tv-economic-calendar.js': 'sha384-+PG92u7pnaYw7mBIxG/Kah8qoi37Fi2mKDVuQYBOOu47ASAIQldYF10qJS9vOKoR',
-    'tv-ticker-tape.js': 'sha384-X7k9zWpwHtEcebBIxhdAgjCFoIXnO/NhwcVIhEjDDifKa40/hzQ2zFX+x5dnhYnS'
-};
+    try {
+        const { candles, meta } = await ottieniSerieMercato(ticker, '1d');
+        if (request !== richiestaVolumetrica) return;
+        const latest = candles.at(-1);
+        const previous = candles.at(-2);
+        const variation = previous ? formattaNumeroMercato((latest.close / previous.close - 1) * 100) + '%' : 'N/D';
+        analysis.textContent = 'Variazione tra le ultime due candele: ' + variation;
+        info.textContent = ticker + ' · ' + formattaNumeroMercato(latest.close) + ' ' + (meta.currency || 'N/D')
+            + ' · Yahoo Finance, indicativo · candela ' + briefingTime(latest.time * 1000);
 
-function proteggiScriptTradingView(script) {
-    const nomeScript = new URL(script.src).pathname.split('/').pop();
-    const integrity = TRADINGVIEW_SCRIPT_INTEGRITY[nomeScript];
-    if (!integrity) throw new Error('Integrità TradingView non configurata per questo script.');
-    script.integrity = integrity;
-    script.crossOrigin = 'anonymous';
-}
-
-const tradingViewModulePromises = new Map();
-function caricaModuloTradingView(fileName, elementName) {
-    if (customElements.get(elementName)) return Promise.resolve();
-    if (tradingViewModulePromises.has(fileName)) return tradingViewModulePromises.get(fileName);
-    const promise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.type = 'module';
-        script.src = `https://widgets.tradingview-widget.com/w/it/${fileName}`;
-        proteggiScriptTradingView(script);
-        script.addEventListener('load', () => customElements.whenDefined(elementName).then(resolve, reject), { once: true });
-        script.addEventListener('error', () => reject(new Error(`Impossibile caricare ${elementName} da TradingView.`)), { once: true });
-        document.head.appendChild(script);
-    }).catch(error => {
-        tradingViewModulePromises.delete(fileName);
-        throw error;
-    });
-    tradingViewModulePromises.set(fileName, promise);
-    return promise;
-}
-
-function mostraErroreWidgetTradingView(container, widgetName, error) {
-    const message = document.createElement('p');
-    message.className = 'placeholder-text';
-    message.textContent = `${widgetName} non disponibile (${error.message}).`;
-    container.replaceChildren(message);
-}
-
-/* ============ VOLUMETRICA: pagina dedicata ============ */
-function caricaVolumetrica() {
-    const tickerInput = document.getElementById('volTicker').value.trim() || 'BTC-USD';
-    const symbol = convertiTickerTradingView(tickerInput);
-
-    caricaAnalisiTecnica(symbol);
-    caricaSymbolInfo(symbol);
-    caricaGraficoVolumeStorico(symbol);
-    aggiornaOrderBook(tickerInput);
-
-    toast('Volumetrica aggiornata per ' + symbol, 'success');
-}
-
-function caricaAnalisiTecnica(symbol) {
-    const container = document.getElementById('tvTechAnalysis');
-    container.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-    const script = document.createElement('script');
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js";
-    proteggiScriptTradingView(script);
-    script.async = true;
-    script.innerHTML = JSON.stringify({
-        interval: "1h", width: "100%", height: "420", symbol: symbol, showIntervalTabs: true,
-        locale: "it", colorTheme: "dark", isTransparent: true
-    });
-    container.appendChild(script);
-}
-
-function caricaSymbolInfo(symbol) {
-    const container = document.getElementById('tvSymbolInfo');
-    container.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-    const script = document.createElement('script');
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js";
-    proteggiScriptTradingView(script);
-    script.async = true;
-    script.innerHTML = JSON.stringify({ symbol: symbol, width: "100%", height: "420", locale: "it", colorTheme: "dark", isTransparent: true });
-    container.appendChild(script);
-}
-
-function caricaGraficoVolumeStorico(symbol) {
-    const container = document.getElementById('tvVolumeChart');
-    container.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-    const script = document.createElement('script');
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-    proteggiScriptTradingView(script);
-    script.async = true;
-    script.innerHTML = JSON.stringify({
-        autosize: true, symbol: symbol, interval: "D", timezone: "Etc/UTC", theme: "dark", style: "1",
-        locale: "it", backgroundColor: "rgba(20, 24, 31, 1)", gridColor: "rgba(42, 49, 61, 0.6)",
-        hide_top_toolbar: true, hide_side_toolbar: true, allow_symbol_change: false,
-        support_host: "https://www.tradingview.com",
-        studies: ["Volume@tv-basicstudies", "MACD@tv-basicstudies"]
-    });
-    container.appendChild(script);
+        const volumes = candles.slice(-60);
+        if (!volumes.some(candle => candle.volume > 0)) {
+            chart.textContent = 'Volume non disponibile per questo simbolo.';
+            return;
+        }
+        try {
+            await caricaChartJs();
+        } catch (error) {
+            if (request === richiestaVolumetrica) chart.textContent = error.message;
+            return;
+        }
+        if (request !== richiestaVolumetrica) return;
+        const canvas = document.createElement('canvas');
+        canvas.id = 'volumeStorico';
+        chart.replaceChildren(canvas);
+        const labels = volumes.map(candle => formattaOraMercato(candle.time, meta.timezone));
+        renderVwapChart(canvas.id, 'bar', labels, [{
+            label: 'Volume giornaliero — Yahoo Finance',
+            data: volumes.map(candle => candle.volume > 0 ? candle.volume : null),
+            backgroundColor: UI_COLORS.up
+        }]);
+    } catch (error) {
+        if (request === richiestaVolumetrica) analysis.textContent = 'Serie non disponibile: ' + error.message;
+    }
 }
 
 /* ============ ORDER BOOK LIVE (API pubbliche Binance, solo crypto) ============ */
@@ -4651,64 +4674,39 @@ async function generaAIAnalisiMercato() {
 /* ============ NEWS & CALENDARIO ECONOMICO ============ */
 let newsRefreshInterval = null;
 
-function renderCalendarioEconomico(containerId) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-    const calendar = document.createElement('tv-economic-calendar');
-    calendar.setAttribute('countries', 'us,eu,gb,jp,cn');
-    calendar.setAttribute('theme', 'dark');
-    container.replaceChildren(calendar);
-    caricaModuloTradingView('tv-economic-calendar.js', 'tv-economic-calendar')
-        .catch(error => {
-            if (calendar.isConnected) mostraErroreWidgetTradingView(container, 'Calendario economico TradingView', error);
-        });
-}
-
-function caricaNewsECalendario() {
-    const newsContainer = document.getElementById('tvNewsTimeline');
-    newsContainer.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-    const scriptNews = document.createElement('script');
-    scriptNews.src = "https://s3.tradingview.com/external-embedding/embed-widget-timeline.js";
-    proteggiScriptTradingView(scriptNews);
-    scriptNews.async = true;
-    scriptNews.innerHTML = JSON.stringify({
-        feedMode: "all_symbols", isTransparent: true, displayMode: "regular", width: "100%", height: "100%",
-        colorTheme: "dark", locale: "it"
-    });
-    newsContainer.appendChild(scriptNews);
-
-    renderCalendarioEconomico('tvEconCalendar');
-
-    const etichettaOra = document.getElementById('newsUltimoAggiornamento');
-    if (etichettaOra) etichettaOra.innerText = new Date().toLocaleTimeString('it-IT');
-    caricaHeadlineInvesting();
-
-    // Forza un ricaricamento del widget ogni 60s: ricrea lo script così il
-    // feed viene rieseguito da zero invece di restare fermo su uno snapshot vecchio.
+async function caricaNewsECalendario() {
     if (newsRefreshInterval) clearInterval(newsRefreshInterval);
     newsRefreshInterval = setInterval(() => {
-        // Ricarica solo se la pagina News è ancora quella attiva, per non sprecare risorse in background
-        if (document.getElementById('view-news').classList.contains('active')) {
-            const newsContainer2 = document.getElementById('tvNewsTimeline');
-            newsContainer2.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-            const s = document.createElement('script');
-            s.src = "https://s3.tradingview.com/external-embedding/embed-widget-timeline.js";
-            proteggiScriptTradingView(s);
-            s.async = true;
-            s.innerHTML = JSON.stringify({ feedMode: "all_symbols", isTransparent: true, displayMode: "regular", width: "100%", height: "100%", colorTheme: "dark", locale: "it" });
-            newsContainer2.appendChild(s);
-            if (etichettaOra) etichettaOra.innerText = new Date().toLocaleTimeString('it-IT');
-            caricaHeadlineInvesting();
-        }
+        if (document.getElementById('view-news').classList.contains('active')) caricaNewsECalendario();
     }, 60000);
+    caricaHeadlineInvesting();
+    const snapshot = await loadMarketIntelligence();
+    const container = document.getElementById('tvNewsTimeline');
+    const feeds = snapshot.results.filter(feed => !calendarSources.includes(feed.source));
+    const messages = feeds.flatMap(feed => {
+        if (!feed.ok) return [{ text: feed.source + ': fonte non disponibile.' }];
+        if (!feed.items.length) return [{ text: feed.source + ': nessun comunicato recente rilevato.' }];
+        return feed.items.map(item => ({
+            text: briefingTime(item.time) + ' — ' + item.title + ' [' + feed.source + ']',
+            url: item.url
+        }));
+    });
+    container.replaceChildren(...messages.map(({ text, url }) => {
+        const paragraph = document.createElement('p');
+        if (url) {
+            const link = document.createElement('a');
+            link.href = url;
+            link.textContent = text;
+            paragraph.append(link);
+        } else {
+            paragraph.textContent = text;
+        }
+        return paragraph;
+    }));
+    document.getElementById('newsUltimoAggiornamento').textContent = briefingTime(snapshot.fetchedAt);
 }
 
-/* ============ TITOLI REALI DA INVESTING.COM (feed RSS ufficiale) ============
-   Gli RSS non sono richiamabili direttamente dal browser per via del CORS,
-   quindi passiamo attraverso un proxy CORS pubblico (allorigins.win) per
-   scaricare l'XML e lo interpretiamo con il parser XML nativo del browser.
-   Mostriamo solo titolo + data + link all'articolo originale (mai il testo
-   dell'articolo), esattamente come previsto dal formato RSS. */
+/* ============ TITOLI INVESTING.COM VIA EDGE FUNCTION ============ */
 async function caricaHeadlineInvesting() {
     const wrap = document.getElementById('investingNewsWrap');
     const etichetta = document.getElementById('investingUltimoAggiornamento');
@@ -4744,7 +4742,7 @@ async function caricaHeadlineInvesting() {
         wrap.innerHTML = righe;
         if (etichetta) etichetta.innerText = new Date().toLocaleTimeString('it-IT');
     } catch (e) {
-        wrap.innerHTML = `<p class="placeholder-text">Titoli Investing.com non disponibili al momento (${escapeHtml(e.message)}). Il feed TradingView qui sopra resta comunque attivo come fonte principale.</p>`;
+        wrap.innerHTML = `<p class="placeholder-text">Titoli Investing.com non disponibili al momento (${escapeHtml(e.message)}).</p>`;
     }
 }
 
@@ -5283,24 +5281,6 @@ function applicaDeepLinkNotifica() {
         .find(item => item.getAttribute('onclick') === `switchView('${view}', this)`);
     if (menuItem) switchView(view, menuItem);
     if (resourceId) toast(`Aperta sezione ${view}: ${resourceType || 'risorsa'} ${resourceId}`, 'info');
-}
-
-function caricaTickerTapeGlobale() {
-    const container = document.getElementById('tickerTapeInner');
-    if (!container) return;
-    const tickerTape = document.createElement('tv-ticker-tape');
-    tickerTape.setAttribute('symbols', [
-        'BINANCE:BTCUSDT', 'BINANCE:ETHUSDT', 'FOREXCOM:SPXUSD', 'FRED:DTWEXBGS',
-        'FRED:DGS10', 'AMEX:VIXY', 'TVC:GOLD', 'FX:EURUSD'
-    ].join(','));
-    tickerTape.setAttribute('direction', 'horizontal');
-    tickerTape.setAttribute('item-size', window.matchMedia('(max-width: 768px)').matches ? 'compact' : 'normal');
-    tickerTape.setAttribute('theme', 'dark');
-    container.replaceChildren(tickerTape);
-    caricaModuloTradingView('tv-ticker-tape.js', 'tv-ticker-tape')
-        .catch(error => {
-            if (tickerTape.isConnected) mostraErroreWidgetTradingView(container, 'Ticker TradingView', error);
-        });
 }
 
 /* ============ SISTEMA DI NOTIFICHE & NEWS POLLING ============ */

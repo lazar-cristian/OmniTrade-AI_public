@@ -63,6 +63,7 @@ async function verificaLimiteAI(req: Request): Promise<Response | null> {
 
   const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: authorization },
+    signal: AbortSignal.timeout(4000),
   });
   if (!userResponse.ok) {
     return new Response(
@@ -81,6 +82,7 @@ async function verificaLimiteAI(req: Request): Promise<Response | null> {
 
   const limitResponse = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_ai_rate_limit`, {
     method: "POST",
+    signal: AbortSignal.timeout(4000),
     headers: {
       apikey: SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
@@ -219,10 +221,17 @@ Deno.serve(async (req: Request) => {
       signal: AbortSignal.timeout(livello === "deep" ? 25000 : 15000),
     });
 
+    if (risposta.status === 429) {
+      const headers = new Headers({ ...corsHeaders, "Content-Type": "application/json" });
+      const retryAfter = risposta.headers.get("Retry-After");
+      if (retryAfter) headers.set("Retry-After", retryAfter);
+      await risposta.body?.cancel();
+      return new Response(JSON.stringify({ errore: "Quota del servizio AI gratuito esaurita o servizio congestionato. Riprova più tardi." }), { status: 429, headers });
+    }
     if (!risposta.ok) {
-      const testoErrore = (await risposta.text()).slice(0, 1000);
+      await risposta.body?.cancel();
       return new Response(
-        JSON.stringify({ errore: `OpenRouter ha risposto con errore ${risposta.status}: ${testoErrore}` }),
+        JSON.stringify({ errore: `OpenRouter ha risposto con errore ${risposta.status}.` }),
         { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
