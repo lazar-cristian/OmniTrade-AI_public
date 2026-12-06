@@ -8,6 +8,8 @@
 // dell'utente prima di eseguire questa funzione (verify_jwt = true): solo
 // chi ha fatto login sul sito può usarla. Non serve altro codice per quello.
 
+import { completeFree } from "./free-completion.ts";
+
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
 const DEFAULT_MODEL = Deno.env.get("OPENROUTER_MODEL") || "openrouter/free";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
@@ -63,6 +65,7 @@ async function verificaLimiteAI(req: Request): Promise<Response | null> {
 
   const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: authorization },
+    signal: AbortSignal.timeout(4000),
   });
   if (!userResponse.ok) {
     return new Response(
@@ -81,6 +84,7 @@ async function verificaLimiteAI(req: Request): Promise<Response | null> {
 
   const limitResponse = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_ai_rate_limit`, {
     method: "POST",
+    signal: AbortSignal.timeout(4000),
     headers: {
       apikey: SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
@@ -181,7 +185,6 @@ Deno.serve(async (req: Request) => {
 
     const level = RESPONSE_LEVELS[livello as keyof typeof RESPONSE_LEVELS];
     // Il progetto non deve mai attivare un modello a pagamento.
-    const freeModel = level.model === "openrouter/free" || level.model.endsWith(":free") ? level.model : "openrouter/free";
     const livelloDescrizione = livello === "quick"
       ? "Quick Answer: definizioni e spiegazioni rapide, massimo poche frasi."
       : livello === "deep"
@@ -201,40 +204,29 @@ Deno.serve(async (req: Request) => {
       ? `Contesto OmniTrade (può contenere dati incompleti):\n${contesto}\n\nRichiesta:\n${messaggio}`
       : messaggio;
 
-    const risposta = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: freeModel,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
-        max_tokens: level.maxTokens,
-        temperature: level.temperature,
-      }),
-      signal: AbortSignal.timeout(livello === "deep" ? 25000 : 15000),
-    });
+    const completion = await completeFree({
+      model: level.model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userContent },
+      ],
+      max_tokens: level.maxTokens,
+      temperature: level.temperature,
+    }, OPENROUTER_API_KEY, livello === "deep" ? 25000 : 15000);
 
-    if (!risposta.ok) {
-      const testoErrore = (await risposta.text()).slice(0, 1000);
-      return new Response(
-        JSON.stringify({ errore: `OpenRouter ha risposto con errore ${risposta.status}: ${testoErrore}` }),
-        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+    const headers = new Headers({ ...corsHeaders, "Content-Type": "application/json" });
+    if (completion.kind === "quota") {
+      if (completion.retryAfter) headers.set("Retry-After", completion.retryAfter);
+      return new Response(JSON.stringify({ errore: "Quota del servizio AI gratuito esaurita o servizio congestionato. Riprova più tardi." }), { status: 429, headers });
     }
-
-    const dati = await risposta.json();
-    const choice = dati?.choices?.[0];
-    const testoRisposta = choice?.message?.content;
-    if (choice?.finish_reason !== "stop" || typeof testoRisposta !== "string" || !testoRisposta.trim()) {
-      return new Response(JSON.stringify({ errore: "Risposta AI incompleta o non disponibile." }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    if (completion.kind !== "ok") {
+      const status = completion.kind === "timeout" ? 504 : 502;
+      const errore = completion.kind === "provider" ? `OpenRouter ha risposto con errore ${completion.status}.`
+        : completion.kind === "timeout" ? "OpenRouter non ha risposto entro il limite di tempo."
+          : "Risposta AI incompleta o non disponibile.";
+      return new Response(JSON.stringify({ errore }), { status, headers });
     }
-
-    return new Response(JSON.stringify({ risposta: testoRisposta }), {
+    return new Response(JSON.stringify({ risposta: completion.text }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

@@ -759,7 +759,6 @@
     <symbol id="icon-circle-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
 </svg>
 <canvas id="particleCanvas" aria-hidden="true" hidden></canvas>
-<div id="tickerTapeInner" hidden></div>
 <script>
     window.omniTradeIcon = (name, size = 18) => {
         const valid = new Set(['layout-dashboard','candlestick-chart','flask-conical','notebook-pen','user-round','circle-help','calendar-days','activity','file-chart-column','move-up-right','circle-dot','settings','newspaper','globe-2','library','circle-play','briefcase-business','folders','book-open','brain','mail','key-round','eye','eye-off','lock-keyhole','menu','x','sparkles','radio','bell','bell-off','zap','save','bot','clipboard-list','puzzle','shield-check','log-out','smartphone','download','refresh-cw','triangle-alert','circle-check','target','search','trash-2','circle','circle-info']);
@@ -934,10 +933,9 @@
             <section class="panel home-events-panel">
                 <div class="toolbar">
                     <h2>Prossimi eventi</h2>
-                    <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','news')">Apri calendario</button>
+                    <button class="btn-refresh" type="button" onclick="apriWorkspace('macro','news')">Apri notizie</button>
                 </div>
-                <div class="tv-chart-wrap" id="homeMacroCalendar" style="height:300px;"></div>
-                <p class="placeholder-text">Calendario economico TradingView; orari e disponibilità dipendono dalla fonte.</p>
+                <p class="placeholder-text">Gli eventi delle prossime 72 ore sono inclusi nel briefing.</p>
             </section>
         </div>
         <section class="home-open-positions" aria-labelledby="homeOpenPositionsTitle">
@@ -1142,7 +1140,6 @@
             <div id="marketAIAnalysisOutput" class="output-box" role="status" aria-live="polite"><p class="placeholder-text">L’analisi AI viene generata su richiesta.</p></div>
         </section>
         <p class="source-disclosure" data-source-disclosure="yahoo"></p>
-        <p class="source-disclosure" data-source-disclosure="tradingview"></p>
     </div>
 
     <!-- VOLUMETRICA -->
@@ -1150,7 +1147,6 @@
         <div class="panel" style="margin-bottom:20px;">
             <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-candlestick-chart"></use></svg> Volumetrica &amp; Analisi Tecnica</h2>
             <p class="source-disclosure" data-source-disclosure="binance"></p>
-            <p class="source-disclosure" data-source-disclosure="tradingview"></p>
             <div class="form-row">
                 <div class="form-group">
                     <label for="volTicker">Ticker</label>
@@ -1164,7 +1160,7 @@
 
         <div class="dashboard-grid">
             <div class="panel" style="min-height:460px;">
-                <h2>Analisi Tecnica (TradingView)</h2>
+                <h2>Analisi Tecnica</h2>
                 <div id="tvTechAnalysis" style="height:420px;"></div>
             </div>
             <div class="panel" style="min-height:460px;">
@@ -1227,13 +1223,12 @@
 
         <div class="toolbar">
             <div>
-                <h2 style="border:none; padding:0; margin:0 0 6px 0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-newspaper"></use></svg> News di Mercato in Tempo Reale</h2>
-                <p class="placeholder-text" style="margin:0;">Feed ufficiale TradingView — si riaggancia automaticamente ogni 60 secondi. Ultimo aggiornamento: <span id="newsUltimoAggiornamento">-</span></p>
+                <h2 style="border:none; padding:0; margin:0 0 6px 0;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-newspaper"></use></svg> Comunicati ufficiali</h2>
+                <p class="placeholder-text" style="margin:0;">Ultima verifica delle fonti: <span id="newsUltimoAggiornamento">-</span></p>
             </div>
             <button class="btn-refresh" onclick="caricaNewsECalendario()"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg> Aggiorna ora</button>
         </div>
-        <div class="tv-chart-wrap" style="height:480px;" id="tvNewsTimeline"></div>
-        <p class="source-disclosure" data-source-disclosure="tradingview"></p>
+        <div class="tv-chart-wrap" id="tvNewsTimeline"></div>
 
         <div class="toolbar" style="margin-top:30px;">
             <div>
@@ -1247,10 +1242,8 @@
         <div class="panel" id="investingNewsWrap"><div class="skeleton" style="height:200px;"></div></div>
         <p class="source-disclosure" data-source-disclosure="investing-rss"></p>
 
-        <h2 style="margin-top:30px; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar-days"></use></svg> Calendario Economico</h2>
-        <p class="placeholder-text" style="margin-bottom:16px;">Eventi macro reali (tassi, inflazione, occupazione...) con impatto atteso sul mercato.</p>
-        <div class="tv-chart-wrap" style="height:480px;" id="tvEconCalendar"></div>
-        <p class="source-disclosure" data-source-disclosure="tradingview-calendar"></p>
+        <h2 style="margin-top:30px; border:none;"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar-days"></use></svg> Eventi nel briefing</h2>
+        <p class="placeholder-text" style="margin-bottom:16px;">Consulta il briefing della dashboard per gli eventi macroeconomici delle prossime 72 ore.</p>
         <p class="source-disclosure" data-source-disclosure="manual-macro"></p>
     </div>
 

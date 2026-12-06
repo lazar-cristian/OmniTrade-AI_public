@@ -2,6 +2,8 @@
 // Distribuire external-data-rebuild soltanto su un progetto Supabase di sviluppo.
 
 import { fetchBlsCalendar } from "./bls-calendar.ts";
+import { fetchCoinbaseQuote } from "./coinbase-quote.ts";
+import { readProvider } from "./provider-cache.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,10 +54,11 @@ Deno.serve(async (req: Request) => {
     if (tipo === "coinbase-quote") {
       const ticker = url.searchParams.get("ticker") || "";
       if (!["BTC-USD","ETH-USD","XRP-USD","SOL-USD","ADA-USD","DOGE-USD","LTC-USD"].includes(ticker)) return rispostaErrore("Coppia non supportata");
-      const r = await fetch("https://api.exchange.coinbase.com/products/" + ticker + "/ticker", {signal:AbortSignal.timeout(5000),headers:{"User-Agent":"OmniTradeAI/1.0"}});
-      if (!r.ok) return rispostaErrore("Coinbase non disponibile",502);
-      const body=await r.json();
-      return new Response(JSON.stringify({price:body.price,time:body.time,bid:body.bid,ask:body.ask}), {headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+      const result = await fetchCoinbaseQuote(ticker);
+      if (!result.quote) return rispostaErrore(`Coinbase non disponibile (${result.reason})`, 502);
+      return new Response(JSON.stringify(result.quote), {
+        headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}
+      });
     }
 
     if (tipo === "bls-calendar") {
@@ -70,7 +73,16 @@ Deno.serve(async (req: Request) => {
     }
 
     // Allowlist: nessun URL arbitrario dal client.
-    const officialFeeds: Record<string, { url: string; contentType: string }> = {
+    const secContact = Deno.env.get("SEC_CONTACT_EMAIL")?.trim();
+    const secUserAgent = secContact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secContact)
+      ? "OmniTrade AI " + secContact
+      : "OmniTradeAI/1.0 (+https://github.com/lazar-cristian/OmniTrade-AI_public)";
+    const officialFeeds: Record<string, { url: string; contentType: string; userAgent?: string }> = {
+      "nvidia-filings": {
+        url: "https://data.sec.gov/submissions/CIK0001045810.json",
+        contentType: "application/json",
+        userAgent: secUserAgent,
+      },
       "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
       "fed-calendar": { url: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", contentType: "text/html" },
       "ecb-calendar": { url: "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html", contentType: "text/html" },
@@ -79,9 +91,15 @@ Deno.serve(async (req: Request) => {
     };
     if (tipo && Object.hasOwn(officialFeeds, tipo)) {
       const feed = officialFeeds[tipo];
-      const response = await fetch(feed.url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": USER_AGENT } });
-      if (!response.ok) return rispostaErrore("Fonte ufficiale non disponibile", 502);
-      const body = await response.text();
+      const isEcb = tipo.startsWith("ecb-");
+      const result = await readProvider(tipo, feed.url, feed.userAgent || USER_AGENT, {
+        timeoutMs: tipo === "nvidia-filings" ? 2800 : isEcb ? 2600 : 2400,
+        ttlMs: 300_000,
+      });
+      if (result.status !== 200) {
+        return rispostaErrore(`Fonte ufficiale non disponibile (${result.failure ?? "HTTP"} ${result.status})`, 502);
+      }
+      const body = result.body;
       if (body.length > 2000000) return rispostaErrore("Feed troppo grande", 502);
       return new Response(body, { headers: { ...corsHeaders, "Content-Type": feed.contentType, "Cache-Control": "public, max-age=300" } });
     }
