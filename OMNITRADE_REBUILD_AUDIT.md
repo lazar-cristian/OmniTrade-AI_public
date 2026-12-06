@@ -96,6 +96,22 @@ Soglie di freschezza diverse per classe e tipo di dato. La data di ricezione non
 6. Rifinire UI responsive, accessibilità, error states e performance.
 7. Eseguire test funzionali e revisione sicurezza; preparare una preview separata e una checklist di rilascio.
 
+## Limiti specifici dei servizi gratuiti
+
+- OpenRouter indica per i modelli gratuiti `:free` un limite standard di 50 richieste al giorno e 20 al minuto; i provider a monte possono imporre ulteriori limiti e le richieste fallite possono consumare quota. Il limite applicativo corrente di OmniTrade (10/minuto) non elimina il tetto giornaliero. Briefing, chat e analisi devono quindi condividere una quota e avere un fallback non-LLM.
+- Il modello gratuito configurato nel codice è presente nel catalogo OpenRouter, ma l'accesso, il routing geografico e la capacità del provider non equivalgono a uno SLA. Il modello non deve essere un requisito per visualizzare dati o calcolare indicatori.
+
+## Riferimenti tecnici dei provider
+
+- Binance public market streams: https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams
+- Binance market-data-only endpoints: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+- U.S. Treasury Daily Rates: https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve
+- FRED API docs: https://fred.stlouisfed.org/docs/api/fred/
+- FRED API terms: https://fred.stlouisfed.org/docs/api/terms_of_use.html
+- ECB Data Portal API: https://data.ecb.europa.eu/help/api/overview
+- BLS Public Data API: https://www.bls.gov/developers/
+- OpenRouter free models and quotas: https://openrouter.ai/collections/free-models/
+
 ## Limiti non negoziabili
 
 - "Gratuito" non significa "real-time": indicare la frequenza e la freschezza reale.
