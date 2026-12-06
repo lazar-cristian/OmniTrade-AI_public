@@ -68,6 +68,8 @@ Deno.serve(async (req: Request) => {
     const officialFeeds: Record<string, { url: string; contentType: string }> = {
       "bls-calendar": { url: "https://www.bls.gov/schedule/news_release/bls.ics", contentType: "text/calendar" },
       "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
+      "fed-calendar": { url: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", contentType: "text/html" },
+      "ecb-calendar": { url: "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html", contentType: "text/html" },
       "fed-news": { url: "https://www.federalreserve.gov/feeds/press_monetary.xml", contentType: "application/xml" },
       "ecb-news": { url: "https://www.ecb.europa.eu/rss/press.html", contentType: "application/xml" },
     };
