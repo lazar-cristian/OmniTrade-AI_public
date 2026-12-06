@@ -1,0 +1,34 @@
+// Run: node --test tests/market-data.test.cjs
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+const code = source.slice(source.indexOf('const marketQuoteCache'), source.indexOf('let vwapRealtimeInterval'));
+const { normalizzaQuota, quotaYahoo, quotaCoinbase, quotaUtilizzabilePaper } = new Function(code + ';return {normalizzaQuota,quotaYahoo,quotaCoinbase,quotaUtilizzabilePaper};')();
+test('spot quote expires after 60 seconds', () => {
+  const now = Date.now();
+  const q = quotaCoinbase({price:'100.5',time:new Date(now-1000).toISOString()});
+  assert.equal(q.price,100.5);
+  assert.equal(q.source,'Coinbase Exchange');
+  assert.equal(quotaUtilizzabilePaper(q,now),true);
+  assert.equal(quotaUtilizzabilePaper(q,now+61000),false);
+});
+test('Yahoo quote remains indicative, not executable', () => {
+  const q = quotaYahoo({chart:{result:[{meta:{regularMarketPrice:100,regularMarketTime:Date.now()/1000,currency:'USD'}}]}});
+  assert.equal(q.freshness,'indicative');
+  assert.equal(quotaUtilizzabilePaper(q),false);
+});
+test('invalid future, zero and negative timestamps rejected', () => {
+  const now = Date.now();
+  for(const quotedAt of [NaN,0,-1,now+10000]) assert.throws(()=>normalizzaQuota({price:100,quotedAt},now));
+});
+test('daily candle without market quote cannot become executable', () => {
+  assert.throws(()=>quotaYahoo({chart:{result:[{timestamp:[Date.now()/1000],indicators:{quote:[{close:[100]}]}}]}}));
+});
+test('old quote retains original observation time', () => {
+  const now = Date.now();
+  const q = normalizzaQuota({price:100,quotedAt:now-3600000,kind:'indicative'},now);
+  assert.equal(q.freshness,'stale');
+  assert.equal(q.quotedAt,now-3600000);
+});

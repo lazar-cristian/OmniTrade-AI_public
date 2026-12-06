@@ -66,52 +66,21 @@ function caricaChartJs() {
 }
 
 /* ============ PROXY CORS & FETCH HELPER ============ */
+// Trasporto centralizzato: niente proxy CORS pubblici, timeout espliciti.
 async function fetchConFallback(tipo, params, urlDiretto) {
-    // 1. Edge Function Supabase (server-side, nessun CORS) — con anon key per compatibilità
-    try {
-        const queryParams = new URLSearchParams({ tipo, ...params }).toString();
-        const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${queryParams}`;
-        const resp = await fetch(edgeUrl, { headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Authorization': 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } });
-        if (resp.ok) { console.log(`[Proxy 1-Supabase] OK per ${tipo}`); return resp; }
-        console.warn(`[Proxy 1-Supabase] status ${resp.status} per ${tipo}`);
-    } catch (e) { console.warn(`[Proxy 1-Supabase] errore per ${tipo}:`, e.message); }
-
-    // Per Yahoo Finance: prova prima query2 direttamente (a volte risponde senza CORS issues)
-    if (tipo === 'yahoo' && params.ticker) {
+    const query = new URLSearchParams({ tipo, ...params });
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data-rebuild?${query}`;
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session?.access_token)throw Error('Sessione non disponibile per dati di mercato');
+    const attempts = [{ url: edgeUrl, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + session.access_token } }];
+    if (tipo === 'yahoo' && params.ticker) attempts.push({ url: urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com') });
+    for (const attempt of attempts) {
         try {
-            const q2url = urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com');
-            const resp = await fetch(q2url, { mode: 'cors' });
-            if (resp.ok) { console.log(`[Proxy 2-Yahoo-q2] OK per ${tipo}`); return resp; }
-        } catch (e) { console.warn(`[Proxy 2-Yahoo-q2] errore:`, e.message); }
+            const response = await fetch(attempt.url, { headers: attempt.headers, cache: 'no-store', signal: AbortSignal.timeout(7000) });
+            if (response.ok) return response;
+        } catch (error) { console.warn('[Market Data]', tipo, error.message); }
     }
-
-    // 2. corsproxy.io
-    try {
-        const resp = await fetch(`https://corsproxy.io/?${encodeURIComponent(urlDiretto)}`);
-        if (resp.ok) { console.log(`[Proxy 3-corsproxy.io] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 3-corsproxy.io] errore:`, e.message); }
-
-    // 3. allorigins.win
-    try {
-        const resp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(urlDiretto)}`);
-        if (resp.ok) { console.log(`[Proxy 4-allorigins] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 4-allorigins] errore:`, e.message); }
-
-    // 4. cors-anywhere su Heroku (pubblico)
-    try {
-        const resp = await fetch(`https://cors-anywhere.herokuapp.com/${urlDiretto}`, {
-            headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        });
-        if (resp.ok) { console.log(`[Proxy 5-cors-anywhere] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 5-cors-anywhere] errore:`, e.message); }
-
-    // 5. thingproxy.freeboard.io
-    try {
-        const resp = await fetch(`https://thingproxy.freeboard.io/fetch/${urlDiretto}`);
-        if (resp.ok) { console.log(`[Proxy 6-thingproxy] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 6-thingproxy] errore:`, e.message); }
-
-    throw new Error("Tutti i canali di connessione proxy CORS hanno fallito. Verifica che la Edge Function Supabase 'external-data' sia deployata e che la connessione internet sia attiva.");
+    throw new Error('Fonte non disponibile: ' + tipo);
 }
 
 /* ============ AUTENTICAZIONE: LOGIN / REGISTRAZIONE REALE ============
@@ -709,7 +678,7 @@ function switchView(viewId, element) {
     if (viewId === 'diario') { inizializzaModuloDiario(); caricaDiario(); }
     if (viewId === 'regime') calcolaMarketRegime();
     if (viewId === 'builder') inizializzaBuilderView();
-    if (viewId === 'papertrading') aggiornaTabellaPaperTrading();
+    if (viewId === 'papertrading') aggiornaPrezziPaper();
     if (viewId === 'marketplace') caricaMarketplaceEEncyclopedia();
     if (viewId === 'glossario') caricaGlossario();
     if (viewId === 'glossario') renderStrategieAcademy();
@@ -889,35 +858,74 @@ function rangePerTimeframe(tf) {
     return mappa[tf] || "1mo";
 }
 
-async function ottieniQuotaMercato(ticker) {
+// Quote normalizzate. Il timestamp del trade non è l'ora del download.
+const marketQuoteCache = new Map();
+const marketQuotePending = new Map();
+const cryptoSpotProducts = new Set(['BTC-USD', 'ETH-USD', 'XRP-USD', 'SOL-USD', 'ADA-USD', 'DOGE-USD', 'LTC-USD']);
+
+function normalizzaQuota({ price, quotedAt, source, currency, kind }, now = Date.now()) {
+    price = Number(price);
+    quotedAt = Number(quotedAt);
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quotedAt) || quotedAt <= 0 || quotedAt > now + 5000) {
+        throw new Error('Prezzo o timestamp non valido');
+    }
+    const ageMs = Math.max(0, now - quotedAt);
+    const freshness = kind === 'spot' ? (ageMs <= 60000 ? 'fresh' : 'stale') : (ageMs <= 900000 ? 'indicative' : 'stale');
+    return { price, quotedAt, source, currency, kind, freshness, fetchedAt: now };
+}
+
+function quotaYahoo(json) {
+    const result = json?.chart?.result?.[0];
+    if (!result) throw new Error('Ticker non disponibile');
+    const meta = result.meta || {};
+    // Le candele giornaliere non sono quotazioni eseguibili.
+    return normalizzaQuota({ price: meta.regularMarketPrice, quotedAt: Number(meta.regularMarketTime) * 1000,
+        source: 'Yahoo Finance', currency: meta.currency || 'N/D', kind: 'indicative' });
+}
+
+function quotaCoinbase(json) {
+    return normalizzaQuota({ price: json?.price, quotedAt: Date.parse(json?.time), source: 'Coinbase Exchange',
+        currency: 'USD', kind: 'spot' });
+}
+
+async function caricaQuotaMercato(ticker) {
+    if (cryptoSpotProducts.has(ticker)) {
+        try {
+            const response = await fetchConFallback('coinbase-quote',{ticker},'');
+            if (!response.ok) throw new Error('Coinbase HTTP ' + response.status);
+            const quote = quotaCoinbase(await response.json());
+            if (quote.freshness === 'fresh') return quote;
+        } catch (error) { console.warn('[Coinbase]', error.message); }
+    }
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`;
-    const resp = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '5d' }, url);
-    const json = await resp.json();
-    const result = json && json.chart && json.chart.result ? json.chart.result[0] : null;
-    if (!result) throw new Error("Ticker non trovato");
-    const marketPrice = Number(result.meta?.regularMarketPrice);
-    const marketTime = Number(result.meta?.regularMarketTime) * 1000;
-    const timestamps = result.timestamp || [];
-    if (Number.isFinite(marketPrice) && marketPrice > 0 && Number.isFinite(marketTime) && marketTime > 0) {
-        return { price: marketPrice, quotedAt: marketTime };
-    }
-    const closes = result.indicators?.quote?.[0]?.close || [];
-    let lastIndex = -1;
-    for (let index = closes.length - 1; index >= 0; index--) {
-        if (closes[index] != null && Number.isFinite(Number(closes[index])) && Number(closes[index]) > 0) {
-            lastIndex = index;
-            break;
-        }
-    }
-    if (lastIndex < 0) throw new Error("Nessun prezzo disponibile");
-    const lastClose = Number(closes[lastIndex]);
-    const quotedAt = Number(timestamps[lastIndex]) * 1000;
-    if (!Number.isFinite(lastClose) || lastClose <= 0) throw new Error("Prezzo non valido");
-    return { price: lastClose, quotedAt };
+    const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '5d' }, url);
+    return quotaYahoo(await response.json());
+}
+
+async function ottieniQuotaMercato(ticker) {
+    ticker = String(ticker).trim().toUpperCase();
+    if (!ticker || ticker.length > 40) throw new Error('Ticker non valido');
+    const cached = marketQuoteCache.get(ticker);
+    if (cached && Date.now() - cached.fetchedAt < 10000) return normalizzaQuota(cached);
+    if (marketQuotePending.has(ticker)) return marketQuotePending.get(ticker);
+    const pending = caricaQuotaMercato(ticker).then(quote => {
+        if (marketQuoteCache.size >= 200) marketQuoteCache.delete(marketQuoteCache.keys().next().value);
+        marketQuoteCache.set(ticker, quote);
+        return quote;
+    }).finally(() => marketQuotePending.delete(ticker));
+    marketQuotePending.set(ticker, pending);
+    return pending;
 }
 
 async function ottieniUltimoPrezzo(ticker) {
-    return (await ottieniQuotaMercato(ticker)).price;
+    const quote = await ottieniQuotaMercato(ticker);
+    if (quote.freshness === 'stale') throw new Error('Quotazione non recente');
+    return quote.price;
+}
+
+function quotaUtilizzabilePaper(quote, now = Date.now()) {
+    return quote.kind === 'spot' && quote.currency === 'USD' &&
+        quote.quotedAt <= now + 5000 && now - quote.quotedAt <= 60000;
 }
 
 let vwapRealtimeInterval = null;
@@ -974,12 +982,15 @@ function aggiungiVWAPDiSessione(candles, timezone, timeframe) {
 
 async function fetchYahooChart(ticker, interval, range) {
     const params = new URLSearchParams({ tipo: 'yahoo', ticker, interval, range });
-    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${params}`;
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data-rebuild?${params}`;
     let erroreEdge;
     try {
+        const {data:{session}}=await sb.auth.getSession();
+        if(!session?.access_token)throw Error('Sessione non disponibile');
         const response = await fetch(edgeUrl, {
+            signal: AbortSignal.timeout(7000),
             cache: 'no-store',
-            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
+            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` }
         });
         if (!response.ok) throw new Error(`Edge Function HTTP ${response.status}`);
         return await response.json();
@@ -989,13 +1000,24 @@ async function fetchYahooChart(ticker, interval, range) {
 
     const directUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
     try {
-        const response = await fetch(directUrl, { mode: 'cors', cache: 'no-store' });
+        const response = await fetch(directUrl, { mode: 'cors', cache: 'no-store', signal: AbortSignal.timeout(7000) });
         if (!response.ok) throw new Error(`Yahoo Finance HTTP ${response.status}`);
         return await response.json();
     } catch (erroreDiretto) {
         console.warn('[Yahoo Finance] Recupero storico fallito:', erroreEdge?.message, erroreDiretto.message);
         throw new Error('Dati storici non raggiungibili. Verifica la Edge Function Supabase external-data e riprova.');
     }
+}
+
+function normalizzaCandeleStoriche(timestamps, quote, now=Date.now()) {
+    const byTime=new Map();
+    let discarded=0;
+    for(let i=0;i<timestamps.length;i++){
+        const time=timestamps[i],open=quote.open?.[i],high=quote.high?.[i],low=quote.low?.[i],close=quote.close?.[i],volume=quote.volume?.[i];
+        if(!Number.isInteger(time)||time<=0||time*1000>now||![open,high,low,close].every(v=>Number.isFinite(v)&&v>0)||high<Math.max(open,close,low)||low>Math.min(open,close)||!(volume==null||Number.isFinite(volume)&&volume>=0)||byTime.has(time)){discarded++;continue;}
+        byTime.set(time,{time,open,high,low,close,volume:volume??0});
+    }
+    return {candles:[...byTime.values()].sort((a,b)=>a.time-b.time),discarded};
 }
 
 async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
@@ -1016,21 +1038,7 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
     const quote = result.indicators?.quote?.[0];
     if (!quote || !Array.isArray(result.timestamp)) throw new Error('La fonte non ha restituito candele OHLCV valide.');
     const timezone = result.meta?.exchangeTimezoneName || 'UTC';
-    const candles = [];
-    for (let i = 0; i < result.timestamp.length; i++) {
-        const close = quote.close?.[i];
-        const high = quote.high?.[i];
-        const low = quote.low?.[i];
-        if (![close, high, low].every(value => value != null && Number.isFinite(Number(value)))) continue;
-        candles.push({
-            time: Number(result.timestamp[i]),
-            open: quote.open?.[i] != null && Number.isFinite(Number(quote.open[i])) ? Number(quote.open[i]) : Number(close),
-            high: Number(high),
-            low: Number(low),
-            close: Number(close),
-            volume: quote.volume?.[i] != null && Number.isFinite(Number(quote.volume[i])) ? Math.max(0, Number(quote.volume[i])) : 0
-        });
-    }
+    const { candles, discarded } = normalizzaCandeleStoriche(result.timestamp, quote);
     if (!candles.length) throw new Error('Yahoo Finance non ha restituito candele valide per questo ticker e timeframe.');
 
     const ritardoDichiarato = result.meta?.exchangeDataDelayedBy;
@@ -1040,6 +1048,8 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
         candles: aggiungiVWAPDiSessione(candles, timezone, tf),
         meta: {
             timezone,
+            discarded,
+            observedThrough: Number.isFinite(result.meta?.regularMarketTime) ? result.meta.regularMarketTime : null,
             currency: result.meta?.currency || '',
             exchange: result.meta?.exchangeName || result.meta?.fullExchangeName || '',
             delaySeconds: ritardoDichiarato != null && Number.isFinite(Number(ritardoDichiarato))
@@ -1275,79 +1285,119 @@ function candelaNellaSessione(timestamp, sessione, sessionePersonalizzata) {
     }
 }
 
-function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata }) {
-    if (!(soglia > 0) || !(rr > 0)) throw new Error('Soglia e Risk/Reward devono essere maggiori di zero.');
-    if (sessione === 'CUSTOM') {
-        const start = minutiDaOrario(sessionePersonalizzata?.start);
-        const end = minutiDaOrario(sessionePersonalizzata?.end);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start === end) {
-            throw new Error('Imposta una sessione personalizzata valida con orario di inizio e fine differenti.');
-        }
+function validateBuilderStrategy(strategy){
+    if(!strategy||!Array.isArray(strategy.regole_if)||!strategy.regole_if.length||strategy.regole_if.length>20)throw Error('Inserisci da 1 a 20 condizioni.');
+    const g=strategy.gestione_then;
+    if(!g||!['contrarian','trend'].includes(g.direzione)||!['VWAP','RR_2','RR_3'].includes(g.take_profit)||!['1R','SWING'].includes(g.stop_loss))throw Error('Gestione strategia non valida.');
+    if(g.direzione==='trend'&&g.take_profit==='VWAP')throw Error('Trend following richiede target R/R: il VWAP può essere dalla parte opposta.');
+    for(const r of strategy.regole_if){
+        if(!['VWAP_DEV','VOLUME_TICK','LIQUIDITY_SWEEP'].includes(r.indicatore)||!['GREATER','LESS','CROSSES'].includes(r.operatore)||!Number.isFinite(r.valore)||r.valore<0||!['ALL','TOKYO','LONDON','NEW_YORK','LONDON_NY_OVERLAP'].includes(r.sessione))throw Error('Condizione non supportata o soglia non valida.');
     }
-    if (!candles.some(candle => candle.volume > 0 && Number.isFinite(candle.vwap))) {
-        throw new Error('La fonte non fornisce volumi validi per calcolare VWAP e backtest.');
+}
+function gapIntraday(previous, current, intervalSeconds) {
+    return intervalSeconds > 0 && previous && previous.session === current.session &&
+        current.time - previous.time !== intervalSeconds;
+}
+function builderSignals(candles, intervalSeconds=0){
+    let segmentStart=0;
+    return candles.map((c,i)=>{
+        if(gapIntraday(candles[i-1], c, intervalSeconds))segmentStart=i;
+        const prior=candles.slice(Math.max(segmentStart,i-20),i);
+        const swing=prior.slice(-10);
+        const hi=swing.length===10?Math.max(...swing.map(x=>x.high)):null;
+        const lo=swing.length===10?Math.min(...swing.map(x=>x.low)):null;
+        const avg=prior.length===20&&prior.every(x=>x.volume>0)?prior.reduce((sum,x)=>sum+x.volume,0)/20:null;
+        const dev=Number.isFinite(c.vwap)&&c.vwap>0?(c.close/c.vwap-1)*100:null;
+        const sweep=hi===null?null:Math.max(c.high>hi&&c.close<hi?(c.high/hi-1)*100:0,c.low<lo&&c.close>lo?(1-c.low/lo)*100:0);
+        return {VWAP_DEV:dev===null?null:Math.abs(dev),VOLUME_TICK:avg&&c.volume>0?c.volume/avg:null,LIQUIDITY_SWEEP:sweep,dev,hi,lo};
+    });
+}
+function matchesBuilderRule(rule,current,previous){
+    const v=current?.[rule.indicatore],p=previous?.[rule.indicatore];
+    if(!Number.isFinite(v))return false;
+    if(rule.operatore==='GREATER')return v>rule.valore;
+    if(rule.operatore==='LESS')return v<rule.valore;
+    return Number.isFinite(p)&&((p<=rule.valore&&v>rule.valore)||(p>=rule.valore&&v<rule.valore));
+}
+function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata, strategy=null, intervalSeconds=0 }) {
+    if (!Number.isFinite(soglia)||!(soglia>0)||!Number.isFinite(rr)||!(rr>0)||!Number.isFinite(commissione)||commissione<0||commissione>10) throw new Error('Soglia, R/R e commissioni non validi.');
+    if(!Number.isInteger(intervalSeconds)||intervalSeconds<0||
+        !candles.every((c,i)=>Number.isInteger(c.time)&&c.time>0&&(!i||c.time>candles[i-1].time)&&
+            [c.open,c.high,c.low,c.close].every(p=>Number.isFinite(p)&&p>0)&&
+            c.high>=Math.max(c.open,c.close,c.low)&&c.low<=Math.min(c.open,c.close))){
+        throw new Error('Serie storica non valida: ordine temporale o prezzi OHLC incoerenti.');
     }
-
-    const trades = [];
-    let posizione = null;
-    const chiudiPosizione = (candela, prezzoUscita, motivo) => {
-        const rendimentoLordoR = posizione.direzione * (prezzoUscita - posizione.ingresso) / posizione.rischioPrezzo;
-        const costoR = (commissione / 100) * (posizione.ingresso + prezzoUscita) / posizione.rischioPrezzo;
-        trades.push({
-            entryTime: posizione.entryTime,
-            exitTime: candela.time,
-            netR: rendimentoLordoR - costoR,
-            reason: motivo
-        });
-        posizione = null;
+    if(strategy)validateBuilderStrategy(strategy);
+    if(sessione==='CUSTOM'){
+        const start=minutiDaOrario(sessionePersonalizzata?.start),end=minutiDaOrario(sessionePersonalizzata?.end);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||start===end)throw new Error('Sessione personalizzata non valida.');
+    }
+    if(!candles.some(c=>c.volume>0&&Number.isFinite(c.vwap)))throw new Error('Volumi validi non disponibili.');
+    const signals=strategy?builderSignals(candles, intervalSeconds):null;
+    const trades=[];
+    let posizione=null,pending=null,gapCount=0;
+    const inSession=c=>candelaNellaSessione(c.time,sessione,sessionePersonalizzata);
+    const chiudiPosizione=(c,exit,reason)=>{
+        const p=posizione;
+        const netR=(p.direzione*(exit-p.ingresso)-(commissione/100)*(p.ingresso+exit))/p.rischioPrezzo;
+        trades.push({entryTime:p.entryTime,exitTime:c.time,entry:p.ingresso,exit,direction:p.direzione,stop:p.stop,target:p.target,netR,reason});
+        posizione=null;
     };
-
-    for (let i = 0; i < candles.length; i++) {
-        const candela = candles[i];
-        const dentroSessione = candelaNellaSessione(candela.time, sessione, sessionePersonalizzata);
-        if (posizione && (candela.session !== posizione.session || (sessione !== 'ALL' && !dentroSessione))) {
-            chiudiPosizione(candles[i - 1], candles[i - 1].close, 'fine sessione');
+    for(let i=0;i<candles.length;i++){
+        const c=candles[i],inside=inSession(c);
+        const gap=gapIntraday(candles[i-1],c,intervalSeconds);
+        if(gap){
+            gapCount++;
+            pending=null;
         }
-
-        if (posizione) {
-            const stopToccato = posizione.direzione === 1
-                ? candela.low <= posizione.stop : candela.high >= posizione.stop;
-            const targetToccato = posizione.direzione === 1
-                ? candela.high >= posizione.target : candela.low <= posizione.target;
-            if (stopToccato) {
-                const prezzoStop = posizione.direzione === 1
-                    ? Math.min(candela.open, posizione.stop) : Math.max(candela.open, posizione.stop);
-                chiudiPosizione(candela, prezzoStop, targetToccato ? 'stop conservativo (stop e target nella stessa candela)' : 'stop');
-            } else if (targetToccato) {
-                const prezzoTarget = posizione.direzione === 1
-                    ? Math.max(candela.open, posizione.target) : Math.min(candela.open, posizione.target);
-                chiudiPosizione(candela, prezzoTarget, 'target VWAP');
+        if(posizione){
+            const p=posizione;
+            // L'apertura è il primo prezzo osservato: precede gli estremi OHLC.
+            if(p.direzione*(c.open-p.stop)<=0)chiudiPosizione(c,c.open,'stop in apertura');
+            else if(p.direzione*(c.open-p.target)>=0)chiudiPosizione(c,p.target,'target in apertura');
+            else if(gap)chiudiPosizione(c,c.open,'uscita alla prima apertura dopo un buco nei dati');
+            else if(c.session!==p.session||!inside||(strategy&&!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)))){
+                chiudiPosizione(c,c.open,'uscita alla prima apertura fuori sessione');
             }
+        }
+        if(pending){
+            const p=pending;pending=null;
+            if(!posizione&&inside&&c.session===p.session&&(!strategy||strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)))){
+                const entry=c.open;
+                let risk,target,stop;
+                const g=strategy?.gestione_then;
+                if(g?.stop_loss==='SWING'){
+                    stop=p.direzione===1?p.lo:p.hi;
+                    risk=p.direzione*(entry-stop);
+                }else if(!g||g.take_profit==='VWAP'){
+                    risk=p.direzione*(p.vwap-entry)/(g?2:rr);
+                }else risk=p.range;
+                if(Number.isFinite(risk)&&risk>0){
+                    stop=entry-p.direzione*risk;
+                    target=(!g||g.take_profit==='VWAP')?p.vwap:entry+p.direzione*risk*(g.take_profit==='RR_3'?3:2);
+                    if(stop>0&&target>0&&p.direzione*(target-entry)>0)posizione={direzione:p.direzione,ingresso:entry,target,stop,rischioPrezzo:risk,entryTime:c.time,session:c.session};
+                }
+            }
+        }
+        if(posizione){
+            const p=posizione;
+            const stop=p.direzione===1?c.low<=p.stop:c.high>=p.stop;
+            const target=p.direzione===1?c.high>=p.target:c.low<=p.target;
+            if(stop)chiudiPosizione(c,p.direzione===1?Math.min(c.open,p.stop):Math.max(c.open,p.stop),target?'stop conservativo (entrambi toccati)':'stop');
+            else if(target)chiudiPosizione(c,p.target,'target');
             continue;
         }
-
-        if (i === candles.length - 1 || candela.vwap == null || candela.volume <= 0 || !dentroSessione) continue;
-        const deviazione = ((candela.close - candela.vwap) / candela.vwap) * 100;
-        const direzione = deviazione <= -soglia ? 1 : (deviazione >= soglia ? -1 : 0);
-        if (!direzione) continue;
-
-        const rischioPrezzo = Math.abs(candela.close - candela.vwap) / rr;
-        if (!Number.isFinite(rischioPrezzo) || rischioPrezzo <= 0) continue;
-        posizione = {
-            direzione,
-            ingresso: candela.close,
-            target: candela.vwap,
-            rischioPrezzo,
-            stop: candela.close - direzione * rischioPrezzo,
-            entryTime: candela.time,
-            session: candela.session
-        };
+        if(i===candles.length-1||!inside||!Number.isFinite(c.vwap)||!(c.vwap>0)||!(c.volume>0))continue;
+        const dev=(c.close/c.vwap-1)*100;
+        let dir=0;
+        const sig=signals?.[i];
+        if(strategy){
+            if(!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)&&matchesBuilderRule(r,sig,gap?null:signals[i-1])))continue;
+            dir=strategy.gestione_then.direzione==='trend'?(sig.hi!==null&&c.close>sig.hi?1:sig.lo!==null&&c.close<sig.lo?-1:0):dev<0?1:dev>0?-1:0;
+        }else dir=dev<=-soglia?1:dev>=soglia?-1:0;
+        if(dir)pending={direzione:dir,vwap:c.vwap,session:c.session,range:c.high-c.low,hi:sig?.hi,lo:sig?.lo};
     }
-
-    if (posizione && candles.length) {
-        const ultima = candles[candles.length - 1];
-        chiudiPosizione(ultima, ultima.close, 'fine storico');
-    }
+    if(posizione&&candles.length){const last=candles.at(-1);chiudiPosizione(last,last.close,'fine storico');}
 
     let equityR = 0;
     let piccoR = 0;
@@ -1367,6 +1417,7 @@ function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessi
     return {
         trades,
         curva,
+        gapCount,
         winRate: trades.length ? vincite.length / trades.length * 100 : 0,
         profitFactor: perditeR ? profittiR / perditeR : (profittiR ? Infinity : 0),
         expectancyR: trades.length ? trades.reduce((sum, trade) => sum + trade.netR, 0) / trades.length : 0,
@@ -1459,7 +1510,27 @@ function renderGraficiBacktest(series, backtest) {
     }]);
 }
 
-async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
+function intervalloBacktestSecondi(tf) {
+    const minutes = { '1m':1, '2m':2, '5m':5, '15m':15, '30m':30, '60m':60, '1h':60, '90m':90 };
+    return Object.hasOwn(minutes, tf) ? minutes[tf]*60 : 0;
+}
+
+function candeleCompletateBacktest(series, intervalSeconds) {
+    if(!Number.isFinite(series.fetchedAt)||!(intervalSeconds>0))return [];
+    const latestOpen=series.candles.at(-1)?.time;
+    const providerTime=series.meta?.observedThrough;
+    // Un'apertura successiva prova che l'intervallo precedente è trascorso.
+    // Per l'ultima candela, non usare l'orologio locale come prova se il feed è in ritardo.
+    const observedThrough=Math.min(series.fetchedAt / 1000,
+        Number.isFinite(providerTime)&&providerTime>0 ? Math.max(latestOpen,providerTime) : latestOpen);
+    return series.candles.filter(c=>c.time+intervalSeconds<=observedThrough);
+}
+
+async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
+    const parameters = leggiParametri();
+    if(strategy) parameters.sessione='ALL';
+    const intervalSeconds = intervalloBacktestSecondi(tf);
+    if (!intervalSeconds) { document.getElementById('outputConsole').textContent='Backtest VWAP disponibile solo su timeframe intraday: una candela giornaliera non rappresenta il VWAP di sessione.'; return; }
     const consoleBox = document.getElementById('outputConsole');
     consoleBox.innerHTML = `<p class="placeholder-text">Recupero candele storiche reali per ${escapeHtml(ticker)}...</p>`;
     let series;
@@ -1471,7 +1542,6 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         return;
     }
 
-    const parameters = leggiParametri();
     const { sessione, commissione } = parameters;
     if (!Number.isFinite(parameters.rischioPerTrade) || parameters.rischioPerTrade < 0.1 || parameters.rischioPerTrade > 10) {
         consoleBox.innerHTML = '<div class="report-item danger">Il rischio simulato per trade deve essere compreso tra 0,1% e 10%.</div>';
@@ -1482,13 +1552,14 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         return;
     }
     let backtest;
-    const candeleBacktest = series.candles.slice(0, -1);
+    parameters.intervalSeconds=intervalSeconds;
+    const candeleBacktest = candeleCompletateBacktest(series, intervalSeconds);
     if (candeleBacktest.length < 2) {
         consoleBox.innerHTML = '<div class="report-item danger">Backtest non eseguito: servono almeno due candele storiche completate.</div>';
         return;
     }
     try {
-        backtest = calcolaBacktestVWAP(candeleBacktest, { ...parameters, soglia, rr });
+        backtest = calcolaBacktestVWAP(candeleBacktest, { ...parameters, soglia, rr, strategy });
     } catch (error) {
         consoleBox.innerHTML = `<div class="report-item danger">Backtest non eseguito: ${escapeHtml(error.message)}</div>`;
         return;
@@ -1502,7 +1573,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     const metriche = calcolaMetricheBacktest(backtest.trades, backtest.maxDrawdownR);
     const rischioRovina = stimaRiskOfRuin(backtest.trades, parameters.rischioPerTrade, parameters.orizzonteMonteCarlo);
     const intraday = ['1m', '2m', '5m', '15m', '30m', '60m', '1h', '90m'].includes(tf);
-    const sessionLabel = {
+    const sessionLabel = strategy ? 'Filtri AND definiti nel Builder' : {
         ALL: 'Tutte le sessioni',
         TOKYO: 'Tokyo 09:00–15:30 (Asia/Tokyo)',
         LONDON: 'Londra 08:00–16:30 (Europe/London)',
@@ -1512,8 +1583,8 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     }[sessione] || 'Tutte le sessioni';
     const first = candeleBacktest[0];
     const last = candeleBacktest[candeleBacktest.length - 1];
-    const sourceInfo = `${candeleBacktest.length} candele complete · ${formattaOraMercato(first.time, series.meta.timezone)} - ${formattaOraMercato(last.time, series.meta.timezone)}`;
-    const sessions = intraday ? analizzaSessioniBacktest(candeleBacktest, parameters) : [];
+    const sourceInfo = `${candeleBacktest.length} candele considerate chiuse · ${formattaOraMercato(first.time, series.meta.timezone)} - ${formattaOraMercato(last.time, series.meta.timezone)}`;
+    const sessions = intraday && !strategy ? analizzaSessioniBacktest(candeleBacktest, parameters) : [];
     const sessioniConTrade = sessions.filter(item => item.trades.length >= 3).sort((a, b) => b.expectancyR - a.expectancyR);
     const hourly = intraday ? analizzaOreBacktest(backtest.trades, series.meta.timezone).filter(item => item.count >= 2) : [];
     const numberOrDash = (value, decimals = 2) => Number.isFinite(value) ? value.toFixed(decimals) : 'N/D';
@@ -1524,7 +1595,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         </tbody></table></div>
         <p class="placeholder-text">${sessioniConTrade.length >= 2
             ? `Migliore nel campione: ${escapeHtml(sessioniConTrade[0].label)} · peggiore: ${escapeHtml(sessioniConTrade[sessioniConTrade.length - 1].label)} (ordinamento per expectancy; almeno 3 trade per sessione).`
-            : 'Confronto sessioni non conclusivo: servono almeno 3 trade in due o più sessioni.'}</p>` : '<p class="placeholder-text">Confronto sessioni e orari disponibile solo con timeframe intraday.</p>';
+            : 'Confronto sessioni non conclusivo: servono almeno 3 trade in due o più sessioni.'}</p>` : '<p class="placeholder-text">Confronto sessioni indipendente non disponibile per questa configurazione.</p>';
     const hourSummary = hourly.length >= 2
         ? `<p class="placeholder-text">Ore migliori: ${hourly.slice(0, 3).map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}<br>Ore peggiori: ${hourly.slice(-3).reverse().map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}. Fuso: ${escapeHtml(series.meta.timezone)}; minimo 2 trade per ora.</p>`
         : '<p class="placeholder-text">Campione insufficiente per confrontare le ore (servono almeno due trade per ora).</p>';
@@ -1532,9 +1603,9 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     aggiornaStepperStrategie('results');
     consoleBox.innerHTML = `
         <div class="report-section">
-            <div class="report-title">Backtest VWAP su candele storiche</div>
+            <div class="report-title">${strategy ? 'Backtest Strategy Builder: '+escapeHtml(strategy.nome) : 'Backtest VWAP su candele storiche'}</div>
             <div class="report-item" style="border-left-color:${UI_COLORS.accent};">
-                Fonte: Yahoo Finance · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi: ${commissione}% per lato.
+                Fonte: Yahoo Finance · ${series.meta.discarded || 0} candele scartate · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi stimati: ${commissione}% per lato · interruzioni intraday: ${backtest.gapCount}.
             </div>
             ${tradeCount ? `
                 <div class="dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0;">
@@ -1553,10 +1624,10 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
             ${sessionTable}
             ${hourSummary}
             <div class="report-item">
-                Simulazione: ultima candela esclusa perché potenzialmente incompleta; VWAP stimato con HLC3 e volume per candela; ingresso alla chiusura del segnale, target al VWAP congelato all'ingresso, stop dimensionato sul rapporto R/R. Se stop e target sono toccati nella stessa candela, viene conteggiato prima lo stop. Le commissioni sono applicate a entrata e uscita.
+                ${strategy ? 'Regole AND: VWAP = deviazione assoluta %, volume = rapporto rispetto alle 20 candele precedenti, sweep = escursione % oltre il massimo/minimo delle 10 precedenti con rientro in chiusura (proxy OHLC, non order flow). Trend = chiusura oltre estremi delle 10 precedenti. Stop SWING = estremo precedente; stop 1R con target fisso = range della candela segnale; target VWAP usa R/R 2 se stop 1R. ' : ''}Simulazione: candele non ancora terminate al momento dello scaricamento escluse; VWAP stimato con HLC3 e volume per candela; ingresso all’apertura della candela successiva al segnale; target e stop definiti dalla strategia. Per VWAP standard il target è il VWAP del segnale e lo stop deriva dal R/R. L’apertura ha priorità; se entrambi i livelli vengono toccati dopo l’apertura, viene conteggiato prima lo stop. Dopo un buco nello storico, gli ingressi in attesa sono annullati e le posizioni ancora aperte sono chiuse al primo prezzo osservato secondo le regole del modello. L’ultima posizione residua è valorizzata alla chiusura del campione. I costi stimati sono applicati a entrata e uscita.
             </div>
             <div class="report-item warning">
-                Dati Yahoo Finance con ritardo e copertura variabili; slippage reale, spread, liquidità, esecuzione e survivorship bias non sono modellati. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
+                Dati Yahoo Finance con ritardo e copertura variabili; spread storico, slippage variabile, liquidità e survivorship bias non sono modellati. Gli esiti fra candele mancanti non sono osservabili. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
             </div>
         </div>`;
 }
@@ -1777,6 +1848,7 @@ async function salvaTradeJournal(event) {
     event.preventDefault();
     const form = document.getElementById('journalTradeForm');
     const button = document.getElementById('journalSaveButton');
+    if (button.disabled) return;
     const fields = new FormData(form);
     const ticker = String(fields.get('ticker') || '').trim().toUpperCase();
     const direction = String(fields.get('direction') || '');
@@ -1842,18 +1914,11 @@ async function salvaTradeJournal(event) {
             return;
         }
     }
-    const { data: { session }, error: sessionError } = await sb.auth.getSession();
-    if (sessionError) {
-        toast(`Sessione non verificabile: ${sessionError.message}`, 'error');
-        return;
-    }
-    if (!session?.user) {
-        toast('Accedi per salvare un trade nel Journal.', 'error');
-        return;
-    }
-
     button.disabled = true;
     try {
+        const { data: { session } = {}, error: sessionError } = await sb.auth.getSession();
+        if (sessionError) throw Error(`Sessione non verificabile: ${sessionError.message}`);
+        if (!session?.user) throw Error('Accedi per salvare un trade nel Journal.');
         const { data: savedTrade, error } = await sb.from('journals').insert({
             user_id: session.user.id,
             ticker,
@@ -1932,7 +1997,27 @@ async function caricaDiario({ refreshDebrief = false } = {}) {
     await Promise.all([caricaTradeJournal({ refreshDebrief }), caricaReportAnalisi()]);
 }
 
+function journalHasRealizedPnl(trade) {
+    return ['win', 'loss', 'breakeven'].includes(trade.result) && Number.isFinite(recordedNumber(trade.pnl));
+}
+
+async function loadJournalRows() {
+    const fields = 'id,ticker,direction,timeframe,strategy_name,entry_time,entry_price,stop_loss,take_profit,risk_reward,exit_price,pnl,result,session_tag,emotional_state,mistake_tag,notes,screenshot_url';
+    const rows = [];
+    for (let offset = 0; offset <= 20000; offset += 500) {
+        const { data, error } = await sb.from('journals').select(fields)
+            .order('entry_time', { ascending: false }).order('id').range(offset, offset + 499);
+        if (error) throw error;
+        if (!Array.isArray(data)) throw Error('Risposta Journal non valida.');
+        rows.push(...data);
+        if (rows.length > 20000) throw Error('Archivio Journal oltre 20.000 righe.');
+        if (data.length < 500) return rows;
+    }
+}
+
+let journalRequestId = 0;
 async function caricaTradeJournal({ refreshDebrief = false } = {}) {
+    const requestId = ++journalRequestId;
     const wrap = document.getElementById('diarioWrap');
     const elDisc = document.getElementById('kpiDisciplina');
     const elEmotion = document.getElementById('kpiErroreFrequente');
@@ -1945,12 +2030,8 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
     if (elBiasPnl) elBiasPnl.textContent = '—';
     wrap.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
-        const { data, error } = await sb.from('journals')
-            .select('id,ticker,direction,timeframe,strategy_name,entry_time,entry_price,stop_loss,take_profit,risk_reward,exit_price,pnl,result,session_tag,emotional_state,mistake_tag,notes,screenshot_url')
-            .order('entry_time', { ascending: false })
-            .limit(500);
-        if (error) throw error;
-        const trades = data || [];
+        const trades = await loadJournalRows();
+        if (requestId !== journalRequestId) return;
         const journalSnapshot = costruisciTraderMemory(trades);
         journalSnapshot.loadedAt = Date.now();
         window.omnitradeJournalSnapshot = journalSnapshot;
@@ -1969,7 +2050,7 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
             if (elDisc) elDisc.textContent = 'N/D';
             if (elEmotion) elEmotion.textContent = 'Nessun dato';
         }
-        const closedWithPnl = trades.filter(trade => trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl)));
+        const closedWithPnl = trades.filter(journalHasRealizedPnl);
         const pnlSum = group => closedWithPnl
             .filter(group)
             .reduce((sum, trade) => sum + Number(trade.pnl), 0);
@@ -1983,7 +2064,9 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
             await generaDailyDebrief({ automatic: true, trades, force: refreshDebrief });
             return;
         }
-        const rows = trades.slice(0, 100).map(trade => {
+        // Keep older open trades actionable; constrain only the completed history.
+        let closedShown = 0;
+        const rows = trades.filter(trade => trade.result === 'open' || closedShown++ < 100).map(trade => {
             const date = trade.entry_time ? new Date(trade.entry_time).toLocaleString('it-IT') : '—';
             let screenshot = '';
             try {
@@ -2001,12 +2084,14 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
                 <td>${escapeHtml(formatJournalPnl(trade.pnl))}<br>${escapeHtml(trade.result || 'open')}</td>
                 <td>${escapeHtml(trade.emotional_state || 'Non Specificato')}<br><small>${escapeHtml(trade.mistake_tag || '')}</small></td>
                 <td>${escapeHtml(trade.session_tag || '—')}</td>
-                <td>${notes}<br>${screenshot}</td>
+                <td>${notes}<br>${screenshot}${trade.result==='open'?'<br><button class="btn-sec" data-journal-close="'+escapeHtml(trade.id)+'">Chiudi trade</button>':''}</td>
             </tr>`;
         }).join('');
         wrap.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Ingresso</th><th>Asset / direzione</th><th>Strategia / TF</th><th>Entry / rischio</th><th>Uscita</th><th>R/R piano</th><th>P&amp;L / esito</th><th>Stato / pattern</th><th>Sessione</th><th>Revisione</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        wrap.querySelectorAll('[data-journal-close]').forEach(button=>button.addEventListener('click',()=>chiudiTradeJournal(button.dataset.journalClose)));
         await generaDailyDebrief({ automatic: true, trades, force: refreshDebrief });
     } catch (error) {
+        if (requestId !== journalRequestId) return;
         window.omnitradeJournalSnapshot = null;
         window.omnitradeJournalContextError = error.message;
         const memoryOutput = document.getElementById('traderMemoryOutput');
@@ -2015,10 +2100,29 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
     }
 }
 
+function journalClosingValues(exit,pnl){
+    if(!Number.isFinite(exit)||exit<=0||!Number.isFinite(pnl))throw Error('Inserisci prezzo di uscita e P&L netto validi.');
+    return {exit_price:exit,pnl,result:pnl>0?'win':pnl<0?'loss':'breakeven'};
+}
+function chiudiTradeJournal(id){
+    apriModale({titolo:'Chiudi trade nel Journal',campi:[
+        {id:'exit',label:'Prezzo di uscita',tipo:'number',valore:''},
+        {id:'pnl',label:'P&L netto USD (inserito dal broker)',tipo:'number',valore:''}
+    ],testoConferma:'Registra chiusura',onConferma:async v=>{
+        try{
+            if(String(v.exit??'').trim()===''||String(v.pnl??'').trim()==='')throw Error('Compila entrambi i campi.');
+            const values=journalClosingValues(Number(v.exit),Number(v.pnl));
+            const {data,error}=await sb.from('journals').update(values).eq('id',id).eq('result','open').select('id').maybeSingle();
+            if(error)throw error;
+            if(!data)throw Error('Trade già chiuso o non disponibile.');
+            window.omnitradeJournalSnapshot=null;
+            await caricaDiario({refreshDebrief:true});
+            toast('Chiusura registrata.','success');
+        }catch(error){toast(error.message,'error');}
+    }});
+}
 function costruisciTraderMemory(trades) {
-    const closedTrades = trades.filter(trade =>
-        trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl))
-    );
+    const closedTrades = trades.filter(journalHasRealizedPnl);
     const groupBy = key => {
         const groups = new Map();
         closedTrades.forEach(trade => {
@@ -2059,7 +2163,7 @@ function costruisciTraderMemory(trades) {
         if (!mistake) return;
         const item = mistakes.get(mistake) || { name: mistake, count: 0, closedCount: 0, pnl: 0 };
         item.count += 1;
-        if (trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl))) {
+        if (journalHasRealizedPnl(trade)) {
             item.closedCount += 1;
             item.pnl += Number(trade.pnl);
         }
@@ -2238,15 +2342,17 @@ function aggiungiCondizioneVisuale() {
     div.innerHTML = `
         <span style="font-weight:600; color:var(--accent); font-size:12px;">AND (Filtro):</span>
         <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
-            <option value="VOLUME_TICK" selected>Picco Volume Tick</option>
-            <option value="VWAP_DEV">Deviazione VWAP (%)</option>
-            <option value="LIQUIDITY_SWEEP">Sweep Minimi/Massimi</option>
+            <option value="VOLUME_TICK" selected>Volume candela / media 20</option>
+            <option value="VWAP_DEV">Deviazione VWAP assoluta (%)</option>
+            <option value="LIQUIDITY_SWEEP">Sweep OHLC (10 candele, %)</option>
         </select>
         <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
             <option value="GREATER" selected>&gt; Maggiore di</option>
             <option value="LESS">&lt; Minore di</option>
+            <option value="CROSSES">Incrocia soglia</option>
         </select>
         <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="2.0" step="0.1" style="width:90px; padding:8px 10px; font-size:14px;">
+        <select class="rule-session" aria-label="Sessione"><option value="ALL">Tutte</option><option value="TOKYO">Tokyo</option><option value="LONDON">Londra</option><option value="NEW_YORK">New York</option><option value="LONDON_NY_OVERLAP">Overlap</option></select>
         <button class="btn-sec" style="padding:6px 10px; font-size:14px; color:var(--down); border-color:var(--line-strong);" onclick="this.parentElement.remove()">${window.omniTradeIcon('x', 16)} Rimuovi</button>
     `;
     container.appendChild(div);
@@ -2514,37 +2620,15 @@ async function salvaOAggiornaStrategia() {
     }
 }
 
-function testaStrategiaVisuale() {
-    const strat = raccogliStrategiaCorrente();
-    
-    // Trova la soglia di deviazione o default 1.5%
-    let soglia = 1.5;
-    let sessione = 'ALL';
-    if (strat.regole_if.length > 0) {
-        soglia = strat.regole_if[0].valore || 1.5;
-        sessione = strat.regole_if[0].sessione || 'ALL';
-    }
-    const rr = strat.gestione_then.take_profit === 'RR_3' ? 3.0 : 2.0;
-
-    // Compila nella dashboard e avvia
-    const elTicker = document.getElementById('ticker');
-    const elTf = document.getElementById('timeframe');
-    const elSoglia = document.getElementById('soglia');
-    const elRr = document.getElementById('rr');
-    const elSession = document.getElementById('sessionFilter');
-
-    if (elTicker) elTicker.value = strat.asset;
-    if (elTf) elTf.value = strat.timeframe;
-    if (elSoglia) elSoglia.value = soglia;
-    if (elRr) elRr.value = rr;
-    if (elSession) elSession.value = sessione;
-
-    const menuDashboard = document.querySelector('.menu-item[onclick*="dashboard"]');
-    switchView('dashboard', menuDashboard);
-    toast(`Esecuzione backtest della strategia "${strat.nome}"...`, 'info');
-    setTimeout(() => {
-        lanciaAzione('backtest');
-    }, 250);
+async function testaStrategiaVisuale() {
+    const strategy=raccogliStrategiaCorrente();
+    try{validateBuilderStrategy(strategy);}catch(error){toast(error.message,'error');return;}
+    document.getElementById('ticker').value=strategy.asset;
+    document.getElementById('timeframeCustom').value=strategy.timeframe;
+    document.getElementById('sessionFilter').value='ALL';
+    const menuDashboard=document.querySelector('.menu-item[onclick*="dashboard"]');
+    switchView('dashboard',menuDashboard);
+    await eseguiBacktestDaDati(strategy.asset,strategy.timeframe,1,2,strategy);
 }
 
 async function generaStrategiaConAI() {
@@ -2724,19 +2808,26 @@ async function calcolaMarketRegime(quiet = false) {
         ];
         const results = await Promise.allSettled(strumenti.map(async ({ key, ticker }) => {
             const encodedTicker = encodeURIComponent(ticker);
-            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=1d&range=10d`;
-            const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '10d' }, url);
+            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=1d&range=1mo`;
+            const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '1mo' }, url);
             if (!response.ok) throw new Error(`${ticker}: HTTP ${response.status}`);
             const data = await response.json();
-            const closes = data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close
-                ?.filter(value => Number.isFinite(value) && value > 0);
-            if (!closes || closes.length < 2) throw new Error(`${ticker}: serie storica insufficiente`);
-            return [key, { current: closes.at(-1), previous: closes[Math.max(0, closes.length - 6)] }];
+            const result = data?.chart?.result?.[0];
+            const quote = quotaYahoo(data);
+            const observations = (result.timestamp || []).map((time, index) => ({
+                time: Number(time) * 1000, close: result.indicators?.quote?.[0]?.close?.[index]
+            })).filter(point => Number.isFinite(point.time) && point.time > 0 && point.time <= quote.quotedAt && Number.isFinite(point.close) && point.close > 0)
+                .sort((a, b) => a.time - b.time);
+            // Weekend incluso: oltre quattro giorni non è un contesto utilizzabile.
+            if (Date.now() - quote.quotedAt > 4 * 86400000 || observations.length < 6) throw new Error(`${ticker}: storico insufficiente o obsoleto`);
+            return [key, { current: quote.price, previous: observations.at(-6).close, quotedAt: quote.quotedAt, source: quote.source, freshness: quote.freshness }];
         }));
         const values = Object.fromEntries(results
             .filter(result => result.status === 'fulfilled')
             .map(result => result.value));
         const availableSources = Object.keys(values);
+        const observations = Object.fromEntries(availableSources.map(key => [key, { quotedAt: values[key].quotedAt, source: values[key].source, freshness: values[key].freshness }]));
+        const oldestObservation = Math.min(...availableSources.map(key => values[key].quotedAt));
         fontiDisponibili = availableSources.length;
         if (availableSources.length < 3) {
             const missing = strumenti.map(item => item.key).filter(key => !values[key]);
@@ -2783,7 +2874,7 @@ async function calcolaMarketRegime(quiet = false) {
             elTitolo.textContent = regime.label;
             elTitolo.style.color = regime.color;
         }
-        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Aggiornato alle ${updatedAt}.`;
+        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Calcolato alle ${updatedAt}; dato più vecchio: ${new Date(oldestObservation).toLocaleString('it-IT')}.`;
         if (banner) banner.style.borderLeftColor = regime.color;
         const homeScore = document.getElementById('homeRegimeScore');
         const homeTitle = document.getElementById('homeRegimeTitle');
@@ -2793,7 +2884,7 @@ async function calcolaMarketRegime(quiet = false) {
             homeTitle.textContent = regime.label;
             homeTitle.style.color = regime.color;
         }
-        if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · aggiornato alle ${updatedAt}.`;
+        if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · calcolato alle ${updatedAt}; dato più vecchio: ${new Date(oldestObservation).toLocaleString('it-IT')}.`;
         const marketBarSnapshot = {
             score,
             label: regime.label,
@@ -2817,6 +2908,7 @@ async function calcolaMarketRegime(quiet = false) {
             fetchedAt: Date.now(),
             changes: `S&P 500 ${sp500Change == null ? 'n/d' : changeLabel(sp500Change)}, DXY ${dxyChange == null ? 'n/d' : changeLabel(dxyChange)}, BTC ${btcChange == null ? 'n/d' : changeLabel(btcChange)}, US 10Y ${yieldChangeBps == null ? 'n/d' : `${yieldChangeBps.toFixed(0)} bp`}`,
             availableSources,
+            observations,
             assetChanges: [
                 { asset: 'S&P 500', change: sp500Change },
                 { asset: 'Bitcoin', change: btcChange }
@@ -3099,166 +3191,156 @@ function clonaStrategiaNelBuilder(index) {
 }
 
 /* ============ FASE 4: PAPER TRADING SIMULATOR ============ */
-let paperState = {
-    saldo: 100000.0,
-    pnlRealizzato: 0.0,
-    posizioni: []
-};
-
-// Inizializzazione stato locale
-try {
-    const salvato = localStorage.getItem('omnitrade_paper_state');
-    if (salvato) paperState = JSON.parse(salvato);
-} catch (_) {}
-
-function salvaPaperState() {
-    localStorage.setItem('omnitrade_paper_state', JSON.stringify(paperState));
+const PAPER_FEE = 0.0005;
+const PAPER_SLIPPAGE = 0.0002;
+function newPaperState() { return {saldo:100000,pnlRealizzato:0,posizioni:[],storico:[]}; }
+function paperMargin(p) { return p.prezzoIngresso*p.quantita; }
+function paperFill(price, direction, closing=false) {
+    return price*(1+PAPER_SLIPPAGE*((direction==='long')!==closing?1:-1));
+}
+function paperCloseCalc(p, price) {
+    const exit=paperFill(price,p.direzione,true);
+    const gross=(exit-p.prezzoIngresso)*(p.direzione==='long'?1:-1)*p.quantita*p.leva;
+    const exitFee=exit*p.quantita*p.leva*PAPER_FEE;
+    return {exit,gross,exitFee,net:gross-p.commissione-exitFee};
+}
+function paperFunds(state, marks) {
+    let unrealized=0, margin=0, complete=true;
+    for(const p of state.posizioni) {
+        margin+=paperMargin(p);
+        const quote=marks.get(p.ticker);
+        if(!quote || !quotaUtilizzabilePaper(quote)) {complete=false;continue;}
+        const closing=paperCloseCalc(p,quote.price);
+        unrealized+=closing.gross-closing.exitFee;
+    }
+    return {margin,unrealized:complete?unrealized:null,equity:complete?state.saldo+unrealized:null,
+        available:complete?state.saldo+unrealized-margin:null};
+}
+let paperState=newPaperState();
+let paperStorageKey=null, paperBusy=false;
+const paperMarks=new Map();
+async function ensurePaperAccount() {
+    const {data,error}=await sb.auth.getSession();
+    if(error || !data?.session?.user?.id) throw new Error('Sessione non disponibile');
+    const key='omnitrade_paper_v2_'+data.session.user.id;
+    if(key===paperStorageKey) return;
+    const saved=localStorage.getItem(key);
+    paperState=saved?JSON.parse(saved):newPaperState();
+    if(!Number.isFinite(paperState.saldo)||!Number.isFinite(paperState.pnlRealizzato)||!Array.isArray(paperState.posizioni)||!Array.isArray(paperState.storico)) throw new Error('Conto demo non leggibile');
+    paperStorageKey=key;
+    paperMarks.clear();
+}
+function salvaPaperState(next=paperState) {
+    if(!paperStorageKey) throw new Error('Conto demo non inizializzato');
+    localStorage.setItem(paperStorageKey,JSON.stringify(next));
+    paperState=next;
     aggiornaTabellaPaperTrading();
 }
-
 function resetContoDemo() {
+    if(paperBusy) return;
     apriModale({
-        titolo: 'Azzerare il conto demo?',
-        messaggio: 'Il saldo, il P&L realizzato e tutte le posizioni simulate verranno cancellati.',
-        testoAnnulla: 'Mantieni conto',
-        testoConferma: 'Azzera conto',
-        onConferma: () => {
-            paperState = { saldo: 100000.0, pnlRealizzato: 0.0, posizioni: [] };
-            salvaPaperState();
-            toast('Conto Paper Trading resettato a $100,000.00', 'success');
+        titolo:'Azzerare il conto demo?',
+        messaggio:'Saldo, posizioni e storico di questo conto simulato verranno cancellati.',
+        testoAnnulla:'Mantieni conto',testoConferma:'Azzera conto',
+        onConferma:async()=>{
+            if(paperBusy)return;
+            paperBusy=true;
+            try { await ensurePaperAccount(); salvaPaperState(newPaperState()); paperMarks.clear(); toast('Conto demo resettato.','success'); }
+            catch(error){toast(error.message,'error');}
+            finally{paperBusy=false;}
         }
     });
 }
-
+async function refreshPaperMarks() {
+    const symbols=[...new Set(paperState.posizioni.map(p=>p.ticker))];
+    await Promise.all(symbols.map(async ticker=>{
+        try {
+            const q=await ottieniQuotaMercato(ticker);
+            if(quotaUtilizzabilePaper(q)) paperMarks.set(ticker,q); else paperMarks.delete(ticker);
+        } catch (_) {paperMarks.delete(ticker);}
+    }));
+}
+async function aggiornaPrezziPaper() {
+    if(paperBusy)return;
+    paperBusy=true;
+    try {await ensurePaperAccount(); await refreshPaperMarks(); aggiornaTabellaPaperTrading();}
+    catch(error){toast(error.message,'error');}
+    finally{paperBusy=false;}
+}
 async function eseguiOrdinePaper(direzione) {
-    const ticker = document.getElementById('paperTicker').value.trim().toUpperCase();
-    const qty = Number(document.getElementById('paperQty').value);
-    const leva = Number(document.getElementById('paperLeverage').value);
-    if (!['long', 'short'].includes(direzione) || !ticker || !Number.isFinite(qty) || qty <= 0
-        || ![1, 2, 5, 10].includes(leva)) {
-        toast('Inserisci un ticker, una quantità positiva e una leva valida.', 'error');
-        return;
+    if(paperBusy)return;
+    const ticker=document.getElementById('paperTicker').value.trim().toUpperCase();
+    const qty=Number(document.getElementById('paperQty').value);
+    const leva=Number(document.getElementById('paperLeverage').value);
+    if(!['long','short'].includes(direzione)||!cryptoSpotProducts.has(ticker)||!Number.isFinite(qty)||qty<=0||![1,2,5,10].includes(leva)){
+        toast('Usa un ticker spot USD supportato (BTC-USD, ETH-USD, XRP-USD, SOL-USD, ADA-USD, DOGE-USD, LTC-USD), quantità positiva e leva valida.','error');return;
     }
-
-    toast(`Recupero prezzo di mercato per ${ticker}...`, 'info');
-    let quota;
+    paperBusy=true;
     try {
-        quota = await ottieniQuotaMercato(ticker);
-    } catch (error) {
-        toast(`Ordine non eseguito: prezzo non disponibile per ${ticker}. ${error.message}`, 'error');
-        return;
-    }
-    const etaQuotaMs = Date.now() - quota.quotedAt;
-    aggiornaStatoQuotaPaper(quota, ticker);
-    if (!Number.isFinite(etaQuotaMs) || etaQuotaMs < 0 || etaQuotaMs > 24 * 60 * 60 * 1000) {
-        toast(`Ordine non eseguito: il prezzo di ${ticker} è scaduto. Aggiorna i dati prima di riprovare.`, 'error');
-        return;
-    }
-    const prezzoLive = quota.price;
-
-    // Calcolo Slippage e Commissione (0.05%)
-    const commissione = (prezzoLive * qty * leva) * 0.0005;
-    const slippage = prezzoLive * 0.0002;
-    const prezzoEseguito = direzione === 'long' ? (prezzoLive + slippage) : (prezzoLive - slippage);
-    if (![commissione, prezzoEseguito].every(Number.isFinite) || prezzoEseguito <= 0) {
-        toast('Ordine non eseguito: prezzo o importo fuori dai limiti validi.', 'error');
-        return;
-    }
-
-    const nuovaPos = {
-        id: 'paper-' + Date.now(),
-        ticker,
-        direzione,
-        quantita: qty,
-        leva,
-        prezzoIngresso: parseFloat(prezzoEseguito.toFixed(2)),
-        commissione: parseFloat(commissione.toFixed(2)),
-        apertaIl: new Date().toISOString()
-    };
-
-    paperState.saldo -= commissione;
-    paperState.posizioni.push(nuovaPos);
-    salvaPaperState();
-
-    toast(`Eseguito ${direzione.toUpperCase()} ${qty}x ${ticker} @ $${prezzoEseguito.toFixed(2)} (Comm: $${commissione.toFixed(2)})`, 'success');
+        await ensurePaperAccount();
+        const [quota]=await Promise.all([ottieniQuotaMercato(ticker),refreshPaperMarks()]);
+        aggiornaStatoQuotaPaper(quota,ticker);
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot USD recente non disponibile');
+        paperMarks.set(ticker,quota);
+        const price=paperFill(quota.price,direzione);
+        const fee=price*qty*leva*PAPER_FEE;
+        const margin=price*qty;
+        const funds=paperFunds(paperState,paperMarks);
+        if(!Number.isFinite(fee+margin)||funds.available===null||funds.available<margin+fee)throw new Error('Margine disponibile insufficiente o quotazioni aperte non verificabili');
+        const p={id:crypto.randomUUID(),ticker,direzione,quantita:qty,leva,prezzoIngresso:price,commissione:fee,apertaIl:new Date().toISOString(),source:quota.source,quotedAt:quota.quotedAt};
+        salvaPaperState({...paperState,saldo:paperState.saldo-fee,posizioni:[...paperState.posizioni,p]});
+        toast('Ordine simulato eseguito su '+ticker,'success');
+    }catch(error){toast('Ordine non eseguito: '+error.message,'error');}
+    finally{paperBusy=false;}
 }
-
 async function chiudiPosizionePaper(id) {
-    const posizione = paperState.posizioni.find(p => p.id === id);
-    if (!posizione) return;
-    toast(`Recupero prezzo di mercato per chiudere ${posizione.ticker}...`, 'info');
-    try {
-        const quota = await ottieniQuotaMercato(posizione.ticker);
-        const etaQuotaMs = Date.now() - quota.quotedAt;
-        aggiornaStatoQuotaPaper(quota, posizione.ticker);
-        if (!Number.isFinite(etaQuotaMs) || etaQuotaMs < 0 || etaQuotaMs > 24 * 60 * 60 * 1000) {
-            throw new Error('Prezzo scaduto: aggiorna i dati prima di chiudere la posizione.');
-        }
-        const prezzoLive = quota.price;
-        const idx = paperState.posizioni.findIndex(p => p.id === id);
-        if (idx === -1) return;
-        const pos = paperState.posizioni[idx];
-        const slippage = prezzoLive * 0.0002;
-        const prezzoUscita = parseFloat((prezzoLive + (pos.direzione === 'long' ? -slippage : slippage)).toFixed(2));
-        const pnlLordo = (pos.direzione === 'long'
-            ? (prezzoUscita - pos.prezzoIngresso)
-            : (pos.prezzoIngresso - prezzoUscita)) * pos.quantita * pos.leva;
-        const commUscita = (prezzoUscita * pos.quantita * pos.leva) * 0.0005;
-        const pnlNetto = parseFloat((pnlLordo - pos.commissione - commUscita).toFixed(2));
-
-        paperState.saldo += pnlLordo - commUscita;
-        paperState.pnlRealizzato += pnlNetto;
-        paperState.posizioni.splice(idx, 1);
-        salvaPaperState();
-
-        toast(`Posizione ${pos.ticker} chiusa. P&L Netto: ${pnlNetto >= 0 ? '+$' : '-$'}${Math.abs(pnlNetto).toFixed(2)}`, pnlNetto >= 0 ? 'success' : 'error');
-    } catch (error) {
-        toast(`Posizione non chiusa: prezzo non disponibile per ${posizione.ticker}. ${error.message}`, 'error');
-    }
+    if(paperBusy)return;
+    paperBusy=true;
+    try{
+        await ensurePaperAccount();
+        const p=paperState.posizioni.find(p=>p.id===id);
+        if(!p)return;
+        const quota=await ottieniQuotaMercato(p.ticker);
+        aggiornaStatoQuotaPaper(quota,p.ticker);
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot recente non disponibile');
+        const c=paperCloseCalc(p,quota.price);
+        if(!Number.isFinite(c.net))throw new Error('P&L non valido');
+        paperMarks.set(p.ticker,quota);
+        salvaPaperState({...paperState,saldo:paperState.saldo+c.gross-c.exitFee,pnlRealizzato:paperState.pnlRealizzato+c.net,
+            posizioni:paperState.posizioni.filter(x=>x.id!==id),
+            storico:[...paperState.storico,{...p,prezzoUscita:c.exit,commissioneUscita:c.exitFee,pnlNetto:c.net,chiusaIl:new Date().toISOString(),exitSource:quota.source,exitQuotedAt:quota.quotedAt}]});
+        toast('Posizione chiusa. P&L netto: '+c.net.toFixed(2)+' USD','success');
+    }catch(error){toast('Posizione non chiusa: '+error.message,'error');}
+    finally{paperBusy=false;}
 }
-
-function aggiornaStatoQuotaPaper(quota, ticker) {
-    const status = document.getElementById('paperQuoteStatus');
-    if (!status) return;
-    const quotedAt = new Date(quota.quotedAt);
-    status.textContent = Number.isFinite(quotedAt.getTime())
-        ? `Prezzo ${ticker}: $${quota.price.toLocaleString('en-US', { maximumFractionDigits: 4 })} · dato del ${quotedAt.toLocaleString('it-IT')}`
-        : `Prezzo ${ticker} senza data di aggiornamento verificabile.`;
-    const ageMs = Date.now() - quotedAt.getTime();
-    status.classList.toggle('is-stale', !Number.isFinite(ageMs) || ageMs < 0 || ageMs > 24 * 60 * 60 * 1000);
+function aggiornaStatoQuotaPaper(quota,ticker) {
+    const status=document.getElementById('paperQuoteStatus');
+    if(!status)return;
+    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+' · '+briefingTime(quota.quotedAt);
+    status.classList.toggle('is-stale',!quotaUtilizzabilePaper(quota));
 }
-
 function aggiornaTabellaPaperTrading() {
-    const elSaldo = document.getElementById('paperSaldo');
-    const elPnl = document.getElementById('paperPnlRealizzato');
-    const elCount = document.getElementById('paperAperteCount');
-    const wrap = document.getElementById('paperPosizioniWrap');
-
-    if (elSaldo) elSaldo.innerText = '$' + paperState.saldo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (elPnl) {
-        elPnl.innerText = (paperState.pnlRealizzato >= 0 ? '+$' : '-$') + Math.abs(paperState.pnlRealizzato).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        elPnl.style.color = paperState.pnlRealizzato >= 0 ? UI_COLORS.up : UI_COLORS.down;
-    }
-    if (elCount) elCount.innerText = paperState.posizioni.length;
-
-    if (!wrap) return;
-    if (paperState.posizioni.length === 0) {
-        wrap.innerHTML = '<p class="placeholder-text">Nessuna posizione aperta in simulazione. Apri un ordine a sinistra per iniziare.</p>';
-        return;
-    }
-
-    const rows = paperState.posizioni.map(p => `
-        <tr>
-            <td>${new Date(p.apertaIl).toLocaleTimeString('it-IT')}</td>
-            <td><strong>${escapeHtml(p.ticker)}</strong></td>
-            <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${p.direzione.toUpperCase()} ${p.leva}x</span></td>
-            <td>${p.quantita}</td>
-            <td>$${p.prezzoIngresso.toLocaleString('en-US')}</td>
-            <td>-$${p.commissione.toFixed(2)}</td>
-            <td><button class="btn-sec" style="padding:6px 12px; font-size:14px;" onclick="chiudiPosizionePaper('${p.id}')">Chiudi ora</button></td>
-        </tr>`).join('');
-
-    wrap.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Ora</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Costi</th><th>Azione</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const elSaldo=document.getElementById('paperSaldo'),elPnl=document.getElementById('paperPnlRealizzato'),elCount=document.getElementById('paperAperteCount'),wrap=document.getElementById('paperPosizioniWrap');
+    if(!wrap)return;
+    if(!paperStorageKey){wrap.textContent='Caricamento conto demo…';return;}
+    const money=n=>Number.isFinite(n)?n.toLocaleString('en-US',{style:'currency',currency:'USD'}):'N/D';
+    if(elSaldo)elSaldo.innerText=money(paperState.saldo);
+    if(elPnl){elPnl.innerText=money(paperState.pnlRealizzato);elPnl.style.color=paperState.pnlRealizzato>=0?UI_COLORS.up:UI_COLORS.down;}
+    if(elCount)elCount.innerText=paperState.posizioni.length;
+    const funds=paperFunds(paperState,paperMarks);
+    const rows=paperState.posizioni.map(p=>{
+        const q=paperMarks.get(p.ticker),live=q&&quotaUtilizzabilePaper(q);
+        const pnl=live?paperCloseCalc(p,q.price).net:null;
+        return '<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+' '+p.leva+'x</td><td>'+p.quantita+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(live?q.price:null)+'</td><td>'+money(pnl)+'</td><td>'+ (live?escapeHtml(briefingTime(q.quotedAt)):'N/D')+'</td><td><button class="btn-sec" data-paper-close="'+escapeHtml(p.id)+'">Chiudi</button></td></tr>';
+    }).join('');
+    const history=paperState.storico.slice(-100).reverse().map(p=>'<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(p.prezzoUscita)+'</td><td>'+money(p.pnlNetto)+'</td><td>'+escapeHtml(briefingTime(p.chiusaIl))+'</td></tr>').join('');
+    wrap.innerHTML='<p>Equity: '+money(funds.equity)+' · Margine impegnato: '+money(funds.margin)+' · Disponibile: '+money(funds.available)+' · P&L non realizzato (al netto del costo di uscita): '+money(funds.unrealized)+'</p>'+
+      '<p>Simulazione locale crypto spot USD; leva sintetica, non replica un broker. Commissioni e slippage fissi; liquidazione e funding non simulati. Quantità indica unità base prima della leva.</p>'+
+      '<button class="btn-sec" id="paperRefreshQuotes">Aggiorna quotazioni</button>'+
+      '<div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo</th><th>P&L netto</th><th>Dato del</th><th>Azione</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      '<h3>Operazioni chiuse (ultime 100)</h3><div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Ingresso</th><th>Uscita</th><th>P&L netto</th><th>Chiusura</th></tr></thead><tbody>'+history+'</tbody></table></div>';
+    wrap.querySelector('#paperRefreshQuotes').addEventListener('click',aggiornaPrezziPaper);
+    wrap.querySelectorAll('[data-paper-close]').forEach(button=>button.addEventListener('click',()=>chiudiPosizionePaper(button.dataset.paperClose)));
 }
 
 /* ============ COPILOT CONTESTUALE E REPORT GIORNALIERI ============ */
@@ -3302,7 +3384,7 @@ async function inviaRichiestaAICopilot(promptText, { level = 'trading', context 
     if (!session) throw new Error('Sessione non attiva. Effettua l\'accesso per usare l\'AI Copilot.');
     const contextText = context == null ? await preparaContestoCopilot() : context;
 
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai`, {
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai-rebuild`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -3372,6 +3454,7 @@ async function preparaContestoCopilot() {
             }
         })());
     }
+    tasks.push(loadMarketIntelligence().catch(()=>null));
     await Promise.allSettled(tasks);
     return costruisciContestoCopilot();
 }
@@ -3400,15 +3483,15 @@ function costruisciContestoCopilot() {
         getValue('thenDirezione')
     ].filter(Boolean).join(' · ');
     const portfolio = window.omnitradePortfolioSnapshot || null;
-    const regime = window.omnitradeRegimeSnapshot || null;
+    const regime = window.omnitradeRegimeContextError ? null : window.omnitradeRegimeSnapshot || null;
     const flow = window.omnitradeFlowSnapshot || null;
     const journal = window.omnitradeJournalSnapshot || null;
     const sessionFilter = getValue('sessionFilter');
     const timeframe = getValue('timeframeCustom') || getValue('timeframe');
     const orderBook = window.omnitradeOrderBookSnapshot || null;
-    const calendarText = getText('homeMacroCalendar');
     const macroEvents = window.omnitradeMacroEventsSnapshot?.events || [];
     const context = [
+        intelligenceCache ? buildMarketBriefing(intelligenceCache, window.omnitradeRegimeContextError ? null : regime) : 'Intelligence pubblica non disponibile.',
         `Pagina: ${viewTitles[activeView?.id?.replace('view-', '')] || 'OmniTrade AI'}`,
         asset ? `Asset selezionato: ${asset}` : '',
         strategy ? `Strategia corrente: ${strategy}` : '',
@@ -3417,11 +3500,8 @@ function costruisciContestoCopilot() {
         getText('outputConsole') ? `Risultati/analisi backtest visibili: ${getText('outputConsole').slice(0, 1800)}` : '',
         portfolio ? `Portfolio: saldo ${portfolio.balance}; P&L realizzato ${portfolio.pnl}; win rate ${portfolio.winRate}; profit factor ${portfolio.profitFactor}; max drawdown realizzato ${portfolio.drawdown}.` : '',
         window.omnitradePortfolioContextError ? `Portfolio non disponibile: ${window.omnitradePortfolioContextError}` : '',
-        regime ? `Market Regime: ${regime.label}, score ${regime.score}/100, aggiornato ${regime.updatedAt}; variazioni osservate: ${regime.changes}; variazioni dei soli proxy tracciati: ${regime.assetChanges.map(item => `${item.asset} ${item.change >= 0 ? '+' : ''}${item.change.toFixed(2)}%`).join(', ')}.` : 'Market Regime: non disponibile.',
+        regime ? `Market Regime: ${regime.label}, score ${regime.score}/100, aggiornato ${regime.updatedAt}; variazioni osservate: ${regime.changes}; variazioni dei soli proxy tracciati: ${regime.assetChanges.map(item => `${item.asset} ${item.change >= 0 ? '+' : ''}${Number.isFinite(item.change) ? item.change.toFixed(2)+'%' : 'N/D'}`).join(', ')}.` : 'Market Regime: non disponibile.',
         window.omnitradeRegimeContextError ? `Errore Market Regime: ${window.omnitradeRegimeContextError}` : '',
-        calendarText && !/caricamento|loading/i.test(calendarText)
-            ? `Calendario macro visibile: ${calendarText.slice(0, 1000)}`
-            : 'Calendario macro: widget TradingView incorporato; eventi non disponibili per estrazione automatica.',
         macroEvents.length
             ? `Promemoria macro manuali ancora in programma oggi (non verificati automaticamente): ${JSON.stringify(macroEvents.map(event => ({ title: event.title, currency: event.currency, impact: event.impact, localTime: new Date(event.event_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) })))}.`
             : 'Promemoria macro manuali di oggi: nessuno disponibile o nessun evento futuro inserito.',
@@ -3490,32 +3570,192 @@ document.addEventListener('keydown', event => {
     }
 });
 
+// MARKET INTELLIGENCE: fonti esterne trattate esclusivamente come dati.
+const briefingWatchlist = [
+    ['SPX','^GSPC'], ['NDX','^NDX'], ['DJI','^DJI'], ['BTCUSD','BTC-USD'],
+    ['XRPUSD','XRP-USD'], ['XAUUSD (future proxy)','GC=F'], ['DXY','DX-Y.NYB'],
+    ['EURUSD','EURUSD=X'], ['WTI (future proxy)','CL=F'], ['Rame (future proxy)','HG=F']
+];
+const briefingTime = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'});
+function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
+    if (!/^BEGIN:VCALENDAR/m.test(raw)) throw new Error('Calendario '+source+' non valido');
+    const events = [];
+    let parsed = 0;
+    const effectiveSource = source === 'BLS' && /^X-OMNITRADE-SOURCE:BLS-MONTHLY-LIST\r?$/m.test(raw) ? 'BLS, calendario mensile' : source;
+    const chunks = raw.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT').slice(1);
+    if (!chunks.length) throw new Error('Calendario senza eventi leggibili');
+    const eastern = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
+    for (const chunk of chunks) {
+        const title = chunk.match(/^SUMMARY(?:;[^:\r\n]*)?:(.+)$/m)?.[1]?.trim().replace(/\\([,;])/g,'$1');
+        const date = chunk.match(/^DTSTART([^:\r\n]*):(\d{8}T\d{6}Z?)\s*$/m);
+        if (!title || !date) continue;
+        const v = date[2];
+        const target = Date.UTC(+v.slice(0,4), +v.slice(4,6)-1, +v.slice(6,8), +v.slice(9,11), +v.slice(11,13), +v.slice(13,15));
+        let time = target;
+        if (!v.endsWith('Z')) {
+            // BLS pubblica gli orari in Eastern Time. Gestione DST via Intl.
+            if (date[1] && !/(?:^|;)TZID="?(?:America\/New_York|US[-\/]Eastern|Eastern Standard Time)"?(?:;|$)/i.test(date[1])) continue;
+            for (let i=0;i<2;i++) {
+                const p = Object.fromEntries(eastern.formatToParts(new Date(time)).map(x=>[x.type,x.value]));
+                const local = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
+                time += target-local;
+            }
+        }
+        parsed++;
+        if (/^STATUS:CANCELLED/m.test(chunk)) continue;
+        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source:effectiveSource});
+    }
+    if (!parsed) throw new Error('Calendario '+source+' senza date leggibili');
+    return events.sort((a,b)=>a.time-b.time).slice(0,15);
+}
+// Calendari ufficiali: date senza orario quando la fonte non lo pubblica.
+const calendarSources = ['BLS','BEA','FOMC','BCE riunioni'];
+function parseCentralBankCalendar(raw, source, now = Date.now()) {
+    const rows = [];
+    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    if(source==='FOMC') {
+        const sections=raw.split(/(\d{4}) FOMC Meetings/);
+        for(let i=1;i<sections.length;i+=2) {
+            const year=+sections[i];
+            const matches=sections[i+1].matchAll(/fomc-meeting__month[^>]*>\s*(?:<strong>)?\s*([A-Za-z]+)\s*(?:<\/strong>)?\s*<\/div>\s*<div[^>]*fomc-meeting__date[^>]*>\s*(\d{1,2})\s*[-–]\s*(\d{1,2})/g);
+            for(const m of matches) {
+                const month=months.indexOf(m[1]);
+                if(month<0 || +m[3]<+m[2]) continue;
+                rows.push({year,month,day:+m[3],title:'FOMC — ultimo giorno della riunione'});
+            }
+        }
+    } else if(source==='BCE riunioni') {
+        for(const m of raw.matchAll(/<dt[^>]*>\s*(\d{2})\/(\d{2})\/(\d{4})\s*<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)) {
+            if(/monetary policy meeting/i.test(m[4]) && !/non-monetary/i.test(m[4]) && /Day 2/i.test(m[4])) rows.push({year:+m[3],month:+m[2]-1,day:+m[1],title:'BCE — riunione di politica monetaria e conferenza stampa'});
+        }
+    }
+    if(!rows.length) throw new Error('Calendario '+source+' non leggibile');
+    const localDay=t=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
+    const today=localDay(now), limit=localDay(now+72*3600000);
+    return rows.map(r=>{const date=new Date(Date.UTC(r.year,r.month,r.day));return {title:r.title,source,time:date.getTime(),dateOnly:date.toISOString().slice(0,10)};})
+        .filter(r=>r.dateOnly>=today&&r.dateOnly<=limit);
+}
+function parseOfficialNews(raw, source, now = Date.now()) {
+    const doc = new DOMParser().parseFromString(raw,'application/xml');
+    if (doc.querySelector('parsererror') || !doc.querySelector('rss, feed, RDF')) throw new Error('Feed non valido');
+    return [...doc.querySelectorAll('item, entry')].map(item => {
+        const title = item.querySelector('title')?.textContent?.trim();
+        const time = Date.parse(item.querySelector('pubDate, published, updated, date')?.textContent || '');
+        return { title: title?.slice(0,220), time, source };
+    }).filter(item=>item.title && Number.isFinite(item.time) && item.time<=now && item.time>=now-72*3600000)
+        .sort((a,b)=>b.time-a.time).slice(0,5);
+}
+function briefingMarketObservation(json, label, now = Date.now()) {
+    const result = json?.chart?.result?.[0];
+    const quote = quotaYahoo(json);
+    const zone = result.meta.exchangeTimezoneName || 'UTC';
+    const day = value => new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
+    const lastDay = day(quote.quotedAt);
+    const previous = (result.timestamp || []).map((time,i)=>({time:time*1000,close:result.indicators?.quote?.[0]?.close?.[i]}))
+        .filter(x=>Number.isFinite(x.time)&& x.time>0 && x.time<quote.quotedAt && day(x.time)!==lastDay && Number.isFinite(x.close)&&x.close>0)
+        .sort((a,b)=>b.time-a.time)[0];
+    return { label, ...quote, change:previous && now-quote.quotedAt<=4*86400000 ? (quote.price/previous.close-1)*100:null };
+}
+let intelligenceCache = null;
+let briefingInterpretationCache = null;
+let intelligencePending = null;
+async function loadMarketIntelligence(force = false) {
+    if (!force && intelligenceCache && Date.now()-intelligenceCache.fetchedAt<300000) return intelligenceCache;
+    if (intelligencePending) return intelligencePending;
+    intelligencePending = (async()=>{
+        const feeds = [
+            ['BLS','bls-calendar',parseBlsCalendar],
+            ['BEA','bea-calendar',raw=>parseBlsCalendar(raw,Date.now(),'BEA')],
+            ['FOMC','fed-calendar',raw=>parseCentralBankCalendar(raw,'FOMC')],
+            ['BCE riunioni','ecb-calendar',raw=>parseCentralBankCalendar(raw,'BCE riunioni')],
+            ['Federal Reserve','fed-news',raw=>parseOfficialNews(raw,'Federal Reserve')],
+            ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')]
+        ];
+        const official = Promise.all(feeds.map(async ([source,type,parse])=>{
+            try {
+                const resp = await fetchConFallback(type,{},'');
+                return {source, ok:true, items:parse(await resp.text())};
+            } catch (_) { return {source,ok:false,items:[]}; }
+        }));
+        const assets = [];
+        for(let i=0;i<briefingWatchlist.length;i+=5) {
+            assets.push(...await Promise.all(briefingWatchlist.slice(i,i+5).map(async ([label,ticker])=>{
+                try {
+                    const data = await fetchYahooChart(ticker,'1d','5d');
+                    return briefingMarketObservation(data,label);
+                } catch (_) {return {label, unavailable:true};}
+            })));
+        }
+        const results = await official;
+        intelligenceCache = {fetchedAt:Date.now(), assets, results};
+        return intelligenceCache;
+    })().finally(()=>{intelligencePending=null;});
+    return intelligencePending;
+}
+function buildMarketBriefing(snapshot, regime, now = Date.now()) {
+    const lines = ['BRIEFING MERCATI — '+briefingTime(now),'','MARKET REGIME'];
+    lines.push(regime ? regime.label+' — '+regime.score+'/100. '+regime.changes+' (variazioni su circa 5 sedute; fonti indicative).' : 'Non disponibile: fonti insufficienti.');
+    if(regime?.observations) lines.push('Osservazioni regime: '+Object.entries(regime.observations).map(([key,v])=>key+' '+briefingTime(v.quotedAt)).join('; '));
+    lines.push('', 'WATCHLIST — VARIAZIONE DALLA SEDUTA PRECEDENTE');
+    for(const asset of snapshot.assets) {
+        if(asset.unavailable) { lines.push(asset.label+': dato non disponibile'); continue; }
+        const change = asset.change == null ? 'variazione N/D' : (asset.change>=0?'+':'')+asset.change.toFixed(2)+'%';
+        lines.push(asset.label+': '+asset.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' '+asset.currency+' | '+change+' | '+asset.source+' (indicativo) | '+briefingTime(asset.quotedAt)+(now-asset.quotedAt>900000?' | non recente':''));
+    }
+    lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
+    for(const source of calendarSources){
+        const calendar=snapshot.results.find(x=>x.source===source);
+        if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.');
+        else if(!calendar.items.length)lines.push('Nessuna pubblicazione '+source+' rilevata nell’intervallo.');
+    }
+    const upcoming=snapshot.results.filter(x=>calendarSources.includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.dateOnly || (x.time>=now&&x.time<=now+72*3600000)).sort((a,b)=>a.time-b.time);
+    for(const e of upcoming)lines.push((e.dateOnly ? e.dateOnly.split('-').reverse().join('/')+' (orario non pubblicato)' : briefingTime(e.time))+' — '+e.title+' ['+e.source+']');
+    lines.push('Copertura calendario: BLS, BEA, FOMC e BCE; dati societari non ancora coperti automaticamente.');
+    lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');
+    for(const feed of snapshot.results.filter(x=>!calendarSources.includes(x.source))) {
+        if(!feed.ok) lines.push(feed.source+': fonte non disponibile.');
+        else if(!feed.items.length) lines.push(feed.source+': nessun comunicato recente rilevato.');
+        else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']');
+    }
+    lines.push('', 'RISCHI E FORZA RELATIVA');
+    const comparable = snapshot.assets.filter(x=>!x.unavailable&&now-x.quotedAt<=900000&&Number.isFinite(x.change)).sort((a,b)=>b.change-a.change);
+    lines.push(comparable.length>=2 ? 'Tra le quotazioni indicative recenti: maggiore variazione '+comparable[0].label+', minore '+comparable.at(-1).label+'. Orari e mercati possono differire.' : 'Confronto non affidabile: dati recenti insufficienti.');
+    lines.push('VIX, DXY e Treasury: consultare il regime sopra. Nessuna causalità verificata; dati indicativi, non feed di esecuzione.');
+    return lines.join('\n');
+}
+
 async function generaBriefingGiornaliero({ force = false } = {}) {
     const button = document.getElementById('btnTodayBriefing');
     const output = document.getElementById('todayBriefingOutput');
     if (!button || !output || button.disabled) return;
     button.disabled = true;
     button.textContent = 'Generazione…';
-    output.textContent = 'Sto preparando il briefing con i dati disponibili…';
+    output.textContent = 'Sto verificando prezzi, eventi e comunicati ufficiali…';
     try {
-        const session = await getCopilotSession();
-        const reportDate = dataLocaleIso();
-        if (!force) {
-            const existing = await leggiReportGiornaliero(session, 'briefing', reportDate);
-            if (existing?.content) {
-                output.textContent = formatBriefingForDisplay(existing.content);
-                return;
-            }
+        const [snapshot] = await Promise.all([loadMarketIntelligence(force), calcolaMarketRegime(true)]);
+        const regime = window.omnitradeRegimeContextError ? null : window.omnitradeRegimeSnapshot;
+        const base = buildMarketBriefing(snapshot, regime);
+        // Il report fattuale è completo anche con AI irraggiungibile.
+        output.textContent = base;
+        let report = base;
+        try {
+            if (!snapshot.assets.some(asset=>!asset.unavailable) && !snapshot.results.some(feed=>feed.ok)) throw new Error('Nessuna fonte disponibile');
+            const interpretation = !force && briefingInterpretationCache?.snapshot === snapshot ? briefingInterpretationCache.text : await inviaRichiestaAICopilot(
+                'Commenta in massimo 4 frasi i rischi e le possibili interpretazioni dei dati forniti. Distingui fatti e ipotesi. Non inventare eventi, prezzi o cause. Non dare indicazioni di acquisto/vendita. Non ripetere il briefing.',
+                {level:'quick',format:'free',context:base});
+            if(typeof interpretation!=='string' || !interpretation.trim()) throw new Error('Risposta vuota');
+            briefingInterpretationCache = {snapshot,text:interpretation};
+            if(typeof interpretation==='string' && interpretation.trim()) report += '\n\nINTERPRETAZIONE AI (NON VERIFICATA)\n'+formatBriefingForDisplay(interpretation);
+        } catch (_) {
+            report += '\n\nInterpretazione AI non disponibile; il briefing fattuale resta consultabile.';
         }
-        const metadata = session.user.user_metadata || {};
-        const displayName = String(metadata.full_name || metadata.name || metadata.username || '').trim().split(/\s+/)[0] || 'Trader';
-        const context = await preparaContestoCopilot();
-        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, in testo semplice, senza emoji o Markdown, nel formato OmniTrade standard.`;
-        const briefing = await inviaRichiestaAICopilot(prompt, { level: 'trading', context });
-        await salvaReportGiornaliero(session, 'briefing', reportDate, briefing);
-        output.textContent = formatBriefingForDisplay(briefing);
-    } catch (error) {
-        output.textContent = `Briefing non disponibile: ${error.message}. Verifica accesso, configurazione AI e migration copilot_daily_reports su Supabase.`;
+        output.textContent = report;
+        try {
+            const session = await getCopilotSession();
+            await salvaReportGiornaliero(session,'briefing',dataLocaleIso(),report);
+        } catch (_) { /* Salvataggio facoltativo: il report rimane visibile. */ }
+    } catch(error) {
+        output.textContent = 'Briefing non disponibile: '+error.message;
     } finally {
         button.disabled = false;
         button.textContent = 'Rigenera briefing';
@@ -3724,6 +3964,27 @@ document.addEventListener('keydown', event => {
     selectedTab?.focus();
 });
 
+function recordedNumber(value) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return NaN;
+    return Number(value);
+}
+
+function portfolioPnl(direction, entry, exit, quantity) {
+    const [opening, closing, size] = [entry, exit, quantity].map(recordedNumber);
+    if (!['long', 'short'].includes(direction)
+        || ![opening, closing, size].every(value => Number.isFinite(value) && value > 0)) {
+        throw Error('Direzione, prezzi o quantità della posizione non validi.');
+    }
+    const pnl = (direction === 'long' ? closing - opening : opening - closing) * size;
+    if (!Number.isFinite(pnl)) throw Error('P&L fuori intervallo.');
+    return pnl === 0 ? 0 : pnl;
+}
+
+function portfolioUsdQuote(quote) {
+    return ['fresh', 'indicative'].includes(quote?.freshness)
+        && quote.currency === 'USD' && Number.isFinite(quote.price) && quote.price > 0;
+}
+
 function aggiornaDashboardPortfolio(snapshot) {
     snapshot.updatedAt = Date.now();
     window.omnitradePortfolioSnapshot = snapshot;
@@ -3764,12 +4025,15 @@ function impostaModalita(m) {
 }
 
 async function prendiPrezzoLive(inputId, tickerSourceId) {
-    const ticker = document.getElementById(tickerSourceId).value.trim().toUpperCase();
+    const source = document.getElementById(tickerSourceId);
+    const ticker = source.value.trim().toUpperCase();
     if (!ticker) { toast('Scrivi prima un ticker.', 'error'); return; }
     try {
-        const p = await ottieniUltimoPrezzo(ticker);
-        document.getElementById(inputId).value = p;
-        toast('Prezzo live recuperato per ' + ticker + '.', 'success');
+        const quote = await ottieniQuotaMercato(ticker);
+        if (!portfolioUsdQuote(quote)) throw Error('Quota USD recente non disponibile');
+        if (source.value.trim().toUpperCase() !== ticker) return;
+        document.getElementById(inputId).value = quote.price;
+        toast('Quota indicativa USD recuperata per ' + ticker + '.', 'success');
     } catch (e) {
         toast('Live non disponibile (' + e.message + '). Inseriscilo manualmente.', 'error');
     }
@@ -3777,9 +4041,9 @@ async function prendiPrezzoLive(inputId, tickerSourceId) {
 
 async function registraMovimento() {
     const tipo = document.getElementById('movTipo').value;
-    const importo = parseFloat(document.getElementById('movImporto').value);
+    const importo = recordedNumber(document.getElementById('movImporto').value);
     const nota = document.getElementById('movNota').value.trim();
-    if (!importo || importo <= 0) { toast('Inserisci un importo valido.', 'error'); return; }
+    if (!['deposito','prelievo'].includes(tipo)||!Number.isFinite(importo)||importo <= 0) { toast('Inserisci un importo valido.', 'error'); return; }
     try {
         const { data: movimento, error } = await sb.from('wallet_movimenti')
             .insert({ modalita: modalitaCorrente, tipo, importo, nota: nota || null })
@@ -3798,12 +4062,17 @@ async function registraMovimento() {
 async function registraApertura() {
     const ticker = document.getElementById('posTicker').value.trim().toUpperCase();
     const direzione = document.getElementById('posDirezione').value;
-    const quantita = parseFloat(document.getElementById('posQuantita').value);
-    const prezzo = parseFloat(document.getElementById('posPrezzo').value);
-    const rrValRaw = document.getElementById('posRR').value;
-    const rr = rrValRaw ? parseFloat(rrValRaw) : null;
+    const quantita = recordedNumber(document.getElementById('posQuantita').value);
+    const prezzo = recordedNumber(document.getElementById('posPrezzo').value);
+    const rrValRaw = document.getElementById('posRR').value.trim();
+    const rr = rrValRaw ? recordedNumber(rrValRaw) : null;
     const nota = document.getElementById('posNota').value.trim();
-    if (!ticker || !quantita || quantita <= 0 || !prezzo || prezzo <= 0) { toast("Compila ticker, quantità e prezzo d'ingresso.", 'error'); return; }
+    if (!/^[A-Z0-9.^=-]{1,40}$/.test(ticker) || !['long', 'short'].includes(direzione)
+        || ![quantita, prezzo].every(value => Number.isFinite(value) && value > 0)
+        || (rr != null && (!Number.isFinite(rr) || rr <= 0))) {
+        toast("Controlla ticker, direzione, quantità, prezzo d'ingresso e R/R.", 'error');
+        return;
+    }
     try {
         const { data: posizione, error } = await sb.from('wallet_posizioni')
             .insert({ modalita: modalitaCorrente, ticker, direzione, quantita, prezzo_ingresso: prezzo, rr_pianificato: rr, stato: 'aperta', nota: nota || null })
@@ -3820,24 +4089,29 @@ async function registraApertura() {
 
 async function chiediChiusura(id, ticker) {
     let suggerito = '';
-    try { suggerito = String(await ottieniUltimoPrezzo(ticker)); } catch (e) { /* manuale */ }
+    try {
+        const quote = await ottieniQuotaMercato(ticker);
+        if (portfolioUsdQuote(quote)) suggerito = String(quote.price);
+    } catch { /* Inserimento manuale. */ }
     apriModale({
         titolo: 'Chiudi posizione — ' + ticker,
-        campi: [{ id: 'prezzoUscita', label: 'Prezzo di uscita' + (suggerito ? ' (suggerito dal mercato live)' : ' (inseriscilo manualmente)'), tipo: 'number', valore: suggerito, placeholder: 'Prezzo di chiusura' }],
+        campi: [{ id: 'prezzoUscita', label: 'Prezzo di uscita' + (suggerito ? ' (quota indicativa, verifica con il broker)' : ' (inseriscilo manualmente)'), tipo: 'number', valore: suggerito, placeholder: 'Prezzo di chiusura' }],
         testoConferma: 'Chiudi posizione',
-        onConferma: (v) => eseguiChiusura(id, parseFloat(v.prezzoUscita))
+        onConferma: (v) => eseguiChiusura(id, recordedNumber(v.prezzoUscita))
     });
 }
 
 async function eseguiChiusura(id, prezzoUscita) {
-    if (!prezzoUscita || isNaN(prezzoUscita) || prezzoUscita <= 0) { toast('Prezzo di uscita non valido.', 'error'); return; }
+    if (!Number.isFinite(prezzoUscita)||prezzoUscita<=0) { toast('Prezzo di uscita non valido.', 'error'); return; }
     try {
         const { data, error } = await sb.from('wallet_posizioni').select('*').eq('id', id).single();
         if (error) throw error;
-        const pnl = (data.direzione === 'long' ? (prezzoUscita - data.prezzo_ingresso) : (data.prezzo_ingresso - prezzoUscita)) * data.quantita;
+        if (data.stato !== 'aperta') throw Error('Posizione non aperta');
+        const pnl = portfolioPnl(data.direzione, data.prezzo_ingresso, prezzoUscita, data.quantita);
         const esito = pnl > 0 ? 'vincita' : (pnl < 0 ? 'perdita' : null);
-        const { error: err2 } = await sb.from('wallet_posizioni').update({ prezzo_uscita: prezzoUscita, stato: 'chiusa', chiusa_il: new Date().toISOString(), pnl, esito }).eq('id', id);
-        if (err2) throw err2;
+        const { data:closed,error:err2 }=await sb.from('wallet_posizioni').update({prezzo_uscita:prezzoUscita,stato:'chiusa',chiusa_il:new Date().toISOString(),pnl,esito}).eq('id',id).eq('stato','aperta').select('id').maybeSingle();
+        if(err2)throw err2;
+        if(!closed)throw Error('Posizione già chiusa o non disponibile');
         toast('Posizione chiusa — PnL: ' + (pnl >= 0 ? '+' : '') + pnl.toFixed(2), pnl >= 0 ? 'success' : 'error');
         ricalcolaPortafoglio();
         await notificaPersonale('portfolio', 'Posizione chiusa', `La posizione ${data.ticker} è stata chiusa.`, 'portfolio', id);
@@ -3876,7 +4150,21 @@ function disegnaEquity(labels, valori) {
     });
 }
 
+async function loadPortfolioRows(table,order,mode){
+    const rows=[];
+    for(let offset=0;offset<=20000;offset+=500){
+        const {data,error}=await sb.from(table).select('*').eq('modalita',mode).order(order).order('id').range(offset,offset+499);
+        if(error)throw error;
+        if(!Array.isArray(data))throw Error('Risposta Portfolio non valida.');
+        rows.push(...data);
+        if(rows.length>20000)throw Error('Archivio oltre 20.000 righe: impossibile calcolare metriche complete.');
+        if(data.length<500)return rows;
+    }
+}
+let portfolioRequestId=0;
 async function ricalcolaPortafoglio({ quiet = false } = {}) {
+    const requestId=++portfolioRequestId, mode=modalitaCorrente;
+    const current=()=>requestId===portfolioRequestId&&mode===modalitaCorrente;
     const wrapAperte = document.getElementById('posizioniAperteWrap');
     const wrapAperteHome = document.getElementById('homeOpenPositionsWrap');
     const wrapStorico = document.getElementById('storicoWrap');
@@ -3887,17 +4175,15 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
     aggiornaMarkupPosizioni('<div class="skeleton" style="height:100px;"></div>');
     wrapStorico.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
-        const [rMov, rPos] = await Promise.all([
-            sb.from('wallet_movimenti').select('*').eq('modalita', modalitaCorrente).order('creato_il'),
-            sb.from('wallet_posizioni').select('*').eq('modalita', modalitaCorrente).order('aperta_il')
-        ]);
-        if (rMov.error) throw rMov.error;
-        if (rPos.error) throw rPos.error;
-        const movimenti = rMov.data || [];
-        const posizioni = rPos.data || [];
-
+        const [movimenti,posizioni]=await Promise.all([loadPortfolioRows('wallet_movimenti','creato_il',mode),loadPortfolioRows('wallet_posizioni','aperta_il',mode)]);
+        if(!current())return;
         const chiuse = posizioni.filter(p => p.stato === 'chiusa');
         const aperte = posizioni.filter(p => p.stato === 'aperta');
+        if (chiuse.some(p => !Number.isFinite(recordedNumber(p.pnl)) || !p.chiusa_il || !Number.isFinite(Date.parse(p.chiusa_il)))
+            || movimenti.some(m => !['deposito', 'prelievo'].includes(m.tipo) || !Number.isFinite(recordedNumber(m.importo))
+                || recordedNumber(m.importo) <= 0 || !m.creato_il || !Number.isFinite(Date.parse(m.creato_il)))) {
+            throw Error('Archivio Portfolio incompleto: P&L, importo o data non validi.');
+        }
 
         const depTot = movimenti.filter(m => m.tipo === 'deposito').reduce((s, m) => s + Number(m.importo), 0);
         const prelTot = movimenti.filter(m => m.tipo === 'prelievo').reduce((s, m) => s + Number(m.importo), 0);
@@ -3906,11 +4192,11 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
 
         const vincite = chiuse.filter(p => Number(p.pnl) > 0);
         const perdite = chiuse.filter(p => Number(p.pnl) < 0);
-        const winrate = (vincite.length + perdite.length) > 0 ? (vincite.length / (vincite.length + perdite.length) * 100) : 0;
+        const winrate = chiuse.length ? vincite.length / chiuse.length * 100 : null;
         const sommaVincite = vincite.reduce((s, p) => s + Number(p.pnl), 0);
         const sommaPerditeAbs = Math.abs(perdite.reduce((s, p) => s + Number(p.pnl), 0));
         const profitFactor = sommaPerditeAbs > 0 ? (sommaVincite / sommaPerditeAbs) : (sommaVincite > 0 ? Infinity : 0);
-        const rrConRR = posizioni.filter(p => p.rr_pianificato != null);
+        const rrConRR = posizioni.filter(p => Number.isFinite(recordedNumber(p.rr_pianificato)) && recordedNumber(p.rr_pianificato) > 0);
         const rrMedioPianificato = rrConRR.length > 0 ? rrConRR.reduce((s, p) => s + Number(p.rr_pianificato), 0) / rrConRR.length : null;
         const mediaVincita = vincite.length > 0 ? sommaVincite / vincite.length : 0;
         const mediaPerdita = perdite.length > 0 ? sommaPerditeAbs / perdite.length : 0;
@@ -3938,7 +4224,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
             pnl: (pnlTot >= 0 ? '+$' : '-$') + Math.abs(pnlTot).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             pnlValue: pnlTot,
             openPositions: aperte.length,
-            winRate: (vincite.length + perdite.length) ? `${winrate.toFixed(1)}%` : '—',
+            winRate: winrate == null ? '—' : `${winrate.toFixed(1)}%`,
             profitFactor: chiuse.length ? profitFactorLabel : '—',
             drawdown: chiuse.length ? '-$' + drawdownMassimo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
         });
@@ -3948,62 +4234,54 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         const segnoPnl = pnlTot >= 0 ? '+$' : '-$';
         animaContatore('kpiPnl', Math.abs(pnlTot), { prefisso: segnoPnl, decimali: 2 });
         document.getElementById('kpiPnl').style.color = pnlTot >= 0 ? UI_COLORS.up : UI_COLORS.down;
-        animaContatore('kpiWinrate', winrate, { suffisso: '%', decimali: 1 });
-        document.getElementById('kpiProfitFactor').innerText = isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞';
+        if (winrate == null) document.getElementById('kpiWinrate').textContent = '—';
+        else animaContatore('kpiWinrate', winrate, { suffisso: '%', decimali: 1 });
+        document.getElementById('kpiProfitFactor').innerText = chiuse.length ? profitFactorLabel : '—';
         document.getElementById('kpiRR').innerText = rrRealizzato != null ? ('1:' + rrRealizzato.toFixed(2)) : (rrMedioPianificato != null ? ('~1:' + rrMedioPianificato.toFixed(2) + ' (piano)') : '-');
         animaContatore('kpiAperte', aperte.length, { decimali: 0 });
 
         if (aperte.length === 0) {
             aggiornaMarkupPosizioni('<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>');
         } else {
-            // FIX 6: Fetch prezzi live da Binance per crypto, Yahoo Finance per altri — calcola P&L latente
+            // Solo quote USD non scadute; non convertire implicitamente da altre valute.
             aggiornaMarkupPosizioni('<div class="skeleton" style="height:80px;"></div>');
-            const prezziLive = {};
-            await Promise.allSettled(aperte.map(async p => {
-                try {
-                    const sim = tickerVersoSimboloBinance(p.ticker);
-                    if (sim) {
-                        const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${sim}`);
-                        if (r.ok) { const d = await r.json(); prezziLive[p.ticker] = parseFloat(d.price); }
-                    } else {
-                        const r = await fetchConFallback('yahoo', { ticker: p.ticker, interval: '1d', range: '1d' },
-                            `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(p.ticker)}?interval=1d&range=1d`);
-                        if (r.ok) {
-                            const j = await r.json();
-                            const cls = j?.chart?.result?.[0]?.indicators?.quote?.[0]?.close?.filter(v => v != null);
-                            if (cls && cls.length) prezziLive[p.ticker] = cls[cls.length - 1];
-                        }
-                    }
-                } catch (_) {}
+            const quotes=new Map();
+            const symbols=[...new Set(aperte.map(p=>p.ticker))];
+            for(let i=0;i<symbols.length;i+=5) await Promise.allSettled(symbols.slice(i,i+5).map(async ticker=>{
+                const quote=await ottieniQuotaMercato(ticker);
+                if(portfolioUsdQuote(quote))quotes.set(ticker,quote);
             }));
-
+            if(!current())return;
             const righe = aperte.map(p => {
-                const prezzoLive = prezziLive[p.ticker];
-                let pnlLatente = '-', pnlClass = '', pnlStr = '-';
-                if (prezzoLive != null && p.prezzo_ingresso) {
-                    pnlLatente = (p.direzione === 'long'
-                        ? (prezzoLive - Number(p.prezzo_ingresso))
-                        : (Number(p.prezzo_ingresso) - prezzoLive)) * Number(p.quantita);
+                const quote=quotes.get(p.ticker);
+                const prezzoLive=quote?.price;
+                let pnlClass = '', pnlStr = 'N/D';
+                try {
+                    const pnlLatente = portfolioPnl(p.direzione, p.prezzo_ingresso, prezzoLive, p.quantita);
                     pnlStr = (pnlLatente >= 0 ? '+$' : '-$') + Math.abs(pnlLatente).toFixed(2);
                     pnlClass = pnlLatente >= 0 ? 'dev-pos' : 'dev-neg';
-                }
+                } catch { /* Una quota o posizione incompleta non produce P&L. */ }
                 return `<tr>
                 <td>${new Date(p.aperta_il).toLocaleString('it-IT')}</td>
                 <td>${escapeHtml(p.ticker)}</td>
-                <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${p.direzione.toUpperCase()}</span></td>
+                <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${escapeHtml(String(p.direzione || '').toUpperCase())}</span></td>
                 <td>${Number(p.quantita)}</td>
                 <td>$${Number(p.prezzo_ingresso).toLocaleString('en-US')}</td>
-                <td>${prezzoLive != null ? '$' + prezzoLive.toLocaleString('en-US', {maximumFractionDigits: 4}) : '—'}</td>
+                <td>${prezzoLive != null ? '$' + prezzoLive.toLocaleString('en-US', {maximumFractionDigits: 4}) : 'N/D'}${quote ? '<br><small>'+escapeHtml(quote.source)+' · '+escapeHtml(briefingTime(quote.quotedAt))+'</small>' : ''}</td>
                 <td class="${pnlClass}">${pnlStr}</td>
-                <td>${p.rr_pianificato != null ? '1:' + p.rr_pianificato : '-'}</td>
-                <td><button class="btn-sec" style="width:auto;padding:8px 14px;" onclick="chiediChiusura('${p.id}','${escapeHtml(p.ticker)}')">Chiudi</button></td>
+                <td>${Number.isFinite(recordedNumber(p.rr_pianificato)) ? '1:' + Number(p.rr_pianificato) : '-'}</td>
+                <td><button class="btn-sec" style="width:auto;padding:8px 14px;" data-portfolio-close="${escapeHtml(String(p.id))}" data-ticker="${escapeHtml(p.ticker)}">Chiudi</button></td>
             </tr>`;
             }).join('');
-            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
+            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Ultima quota USD</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
+            [wrapAperte, wrapAperteHome].filter(Boolean).forEach(wrap => {
+                wrap.querySelectorAll('[data-portfolio-close]').forEach(button => button.addEventListener('click',
+                    () => chiediChiusura(button.dataset.portfolioClose, button.dataset.ticker)));
+            });
         }
 
         const eventiStorico = movimenti.map(m => ({ data: m.creato_il, tipo: m.tipo === 'deposito' ? 'Deposito' : 'Prelievo', dettaglio: m.nota || '-', valore: (m.tipo === 'deposito' ? 1 : -1) * Number(m.importo) }))
-            .concat(chiuse.map(p => ({ data: p.chiusa_il, tipo: 'Posizione Chiusa', dettaglio: p.ticker + ' ' + p.direzione.toUpperCase(), valore: Number(p.pnl) })))
+            .concat(chiuse.map(p => ({ data: p.chiusa_il, tipo: 'Posizione Chiusa', dettaglio: p.ticker + ' ' + String(p.direzione || '').toUpperCase(), valore: Number(p.pnl) })))
             .sort((a, b) => new Date(b.data) - new Date(a.data)).slice(0, 40);
 
         if (eventiStorico.length === 0) {
@@ -4029,7 +4307,16 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         disegnaEquity(labels, valori);
 
     } catch (e) {
+        if(!current())return;
         window.omnitradePortfolioContextError = e.message;
+        ['kpiSaldo', 'kpiPnl', 'kpiWinrate', 'kpiProfitFactor', 'kpiRR', 'kpiAperte', 'kpiMaxDrawdown', 'kpiExpectancy', 'kpiRecoveryFactor'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '—';
+        });
+        if (equityChart) {
+            equityChart.destroy();
+            equityChart = null;
+        }
         aggiornaDashboardPortfolio({
             mode: modalitaCorrente, balance: '—', pnl: '—', winRate: '—', profitFactor: '—', drawdown: '—'
         });
