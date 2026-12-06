@@ -53,6 +53,21 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Allowlist: nessun URL arbitrario dal client.
+    const officialFeeds: Record<string, { url: string; contentType: string }> = {
+      "bls-calendar": { url: "https://www.bls.gov/schedule/news_release/bls.ics", contentType: "text/calendar" },
+      "fed-news": { url: "https://www.federalreserve.gov/feeds/press_monetary.xml", contentType: "application/xml" },
+      "ecb-news": { url: "https://www.ecb.europa.eu/rss/press.html", contentType: "application/xml" },
+    };
+    if (tipo && Object.hasOwn(officialFeeds, tipo)) {
+      const feed = officialFeeds[tipo];
+      const response = await fetch(feed.url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": USER_AGENT } });
+      if (!response.ok) return rispostaErrore("Fonte ufficiale non disponibile", 502);
+      const body = await response.text();
+      if (body.length > 2000000) return rispostaErrore("Feed troppo grande", 502);
+      return new Response(body, { headers: { ...corsHeaders, "Content-Type": feed.contentType, "Cache-Control": "public, max-age=300" } });
+    }
+
     if (tipo === "investing-news") {
       const r = await fetch(INVESTING_NEWS_FEED, {
         headers: { "User-Agent": USER_AGENT },
