@@ -1,13 +1,7 @@
-// supabase/functions/external-data/index.ts
-//
-// Intermediario server-side per dati esterni (Yahoo Finance, RSS di
-// Investing.com) che il browser non può chiamare direttamente per via
-// del CORS. Un fetch fatto da qui (server-to-server) non è mai soggetto
-// alle restrizioni CORS del browser, quindi sostituisce in modo affidabile
-// i proxy pubblici di terzi (allorigins.win ecc.) usati in precedenza.
-//
-// Deploy pubblico (nessun login richiesto, sono solo dati di mercato):
-//   supabase functions deploy external-data --no-verify-jwt
+// Gateway dei dati di mercato per il branch sperimentale.
+// Distribuire external-data-rebuild soltanto su un progetto Supabase di sviluppo.
+
+import { fetchBlsCalendar } from "./bls-calendar.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -64,9 +58,19 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({price:body.price,time:body.time,bid:body.bid,ask:body.ask}), {headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
     }
 
+    if (tipo === "bls-calendar") {
+      try {
+        const body = await fetchBlsCalendar(USER_AGENT);
+        return new Response(body, {
+          headers: { ...corsHeaders, "Content-Type": "text/calendar", "Cache-Control": "public, max-age=300" },
+        });
+      } catch {
+        return rispostaErrore("Calendario ufficiale BLS non disponibile", 502);
+      }
+    }
+
     // Allowlist: nessun URL arbitrario dal client.
     const officialFeeds: Record<string, { url: string; contentType: string }> = {
-      "bls-calendar": { url: "https://www.bls.gov/schedule/news_release/bls.ics", contentType: "text/calendar" },
       "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
       "fed-calendar": { url: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", contentType: "text/html" },
       "ecb-calendar": { url: "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html", contentType: "text/html" },

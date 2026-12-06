@@ -27,3 +27,15 @@ test('complete factual briefing with no AI and unavailable sources',()=>{
   const out=buildMarketBriefing({assets:[{label:'SPX',unavailable:true}],results:[{source:'BLS',ok:false,items:[]},{source:'BCE',ok:false,items:[]}]},null);
   for(const expected of ['MARKET REGIME','WATCHLIST','EVENTI CRITICI','COMUNICATI UFFICIALI','RISCHI','SPX: dato non disponibile','Calendario BLS non disponibile','BCE: fonte non disponibile'])assert.ok(out.includes(expected));
 });
+test('BLS real timezone identifier and alternate official provenance reach briefing', () => {
+  const now=Date.parse('2026-12-09T12:00:00Z');
+  const raw=ics('20261210T083000').replace('America/New_York','US-Eastern')
+    .replace('BEGIN:VEVENT','X-OMNITRADE-SOURCE:BLS-MONTHLY-LIST\r\nBEGIN:VEVENT');
+  const items=parseBlsCalendar(raw,now);
+  assert.deepEqual(items,[{title:'Consumer Price Index',time:Date.parse('2026-12-10T13:30:00Z'),source:'BLS, calendario mensile'}]);
+  assert.match(buildMarketBriefing({assets:[],results:[{source:'BLS',ok:true,items}]},null,now),
+    /14:30.*Consumer Price Index.*BLS, calendario mensile/);
+});
+test('calendar with unreadable timezone is not labeled as an empty schedule', () => {
+  assert.throws(()=>parseBlsCalendar(ics('20261210T083000').replace('America/New_York','Unknown-zone')), /senza date leggibili/);
+});

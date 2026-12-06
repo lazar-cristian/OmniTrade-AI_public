@@ -1049,6 +1049,7 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
         meta: {
             timezone,
             discarded,
+            observedThrough: Number.isFinite(result.meta?.regularMarketTime) ? result.meta.regularMarketTime : null,
             currency: result.meta?.currency || '',
             exchange: result.meta?.exchangeName || result.meta?.fullExchangeName || '',
             delaySeconds: ritardoDichiarato != null && Number.isFinite(Number(ritardoDichiarato))
@@ -1293,9 +1294,15 @@ function validateBuilderStrategy(strategy){
         if(!['VWAP_DEV','VOLUME_TICK','LIQUIDITY_SWEEP'].includes(r.indicatore)||!['GREATER','LESS','CROSSES'].includes(r.operatore)||!Number.isFinite(r.valore)||r.valore<0||!['ALL','TOKYO','LONDON','NEW_YORK','LONDON_NY_OVERLAP'].includes(r.sessione))throw Error('Condizione non supportata o soglia non valida.');
     }
 }
-function builderSignals(candles){
+function gapIntraday(previous, current, intervalSeconds) {
+    return intervalSeconds > 0 && previous && previous.session === current.session &&
+        current.time - previous.time !== intervalSeconds;
+}
+function builderSignals(candles, intervalSeconds=0){
+    let segmentStart=0;
     return candles.map((c,i)=>{
-        const prior=candles.slice(Math.max(0,i-20),i);
+        if(gapIntraday(candles[i-1], c, intervalSeconds))segmentStart=i;
+        const prior=candles.slice(Math.max(segmentStart,i-20),i);
         const swing=prior.slice(-10);
         const hi=swing.length===10?Math.max(...swing.map(x=>x.high)):null;
         const lo=swing.length===10?Math.min(...swing.map(x=>x.low)):null;
@@ -1312,17 +1319,23 @@ function matchesBuilderRule(rule,current,previous){
     if(rule.operatore==='LESS')return v<rule.valore;
     return Number.isFinite(p)&&((p<=rule.valore&&v>rule.valore)||(p>=rule.valore&&v<rule.valore));
 }
-function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata, strategy=null }) {
+function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata, strategy=null, intervalSeconds=0 }) {
     if (!Number.isFinite(soglia)||!(soglia>0)||!Number.isFinite(rr)||!(rr>0)||!Number.isFinite(commissione)||commissione<0||commissione>10) throw new Error('Soglia, R/R e commissioni non validi.');
+    if(!Number.isInteger(intervalSeconds)||intervalSeconds<0||
+        !candles.every((c,i)=>Number.isInteger(c.time)&&c.time>0&&(!i||c.time>candles[i-1].time)&&
+            [c.open,c.high,c.low,c.close].every(p=>Number.isFinite(p)&&p>0)&&
+            c.high>=Math.max(c.open,c.close,c.low)&&c.low<=Math.min(c.open,c.close))){
+        throw new Error('Serie storica non valida: ordine temporale o prezzi OHLC incoerenti.');
+    }
     if(strategy)validateBuilderStrategy(strategy);
     if(sessione==='CUSTOM'){
         const start=minutiDaOrario(sessionePersonalizzata?.start),end=minutiDaOrario(sessionePersonalizzata?.end);
         if(!Number.isFinite(start)||!Number.isFinite(end)||start===end)throw new Error('Sessione personalizzata non valida.');
     }
     if(!candles.some(c=>c.volume>0&&Number.isFinite(c.vwap)))throw new Error('Volumi validi non disponibili.');
-    const signals=strategy?builderSignals(candles):null;
+    const signals=strategy?builderSignals(candles, intervalSeconds):null;
     const trades=[];
-    let posizione=null,pending=null;
+    let posizione=null,pending=null,gapCount=0;
     const inSession=c=>candelaNellaSessione(c.time,sessione,sessionePersonalizzata);
     const chiudiPosizione=(c,exit,reason)=>{
         const p=posizione;
@@ -1332,9 +1345,20 @@ function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessi
     };
     for(let i=0;i<candles.length;i++){
         const c=candles[i],inside=inSession(c);
-        if(posizione&&(c.session!==posizione.session||!inside||(strategy&&!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione))))){
-            // Non assumere di poter conoscere l'ultima candela prima di un gap.
-            chiudiPosizione(c,c.open,'uscita alla prima apertura fuori sessione');
+        const gap=gapIntraday(candles[i-1],c,intervalSeconds);
+        if(gap){
+            gapCount++;
+            pending=null;
+        }
+        if(posizione){
+            const p=posizione;
+            // L'apertura è il primo prezzo osservato: precede gli estremi OHLC.
+            if(p.direzione*(c.open-p.stop)<=0)chiudiPosizione(c,c.open,'stop in apertura');
+            else if(p.direzione*(c.open-p.target)>=0)chiudiPosizione(c,p.target,'target in apertura');
+            else if(gap)chiudiPosizione(c,c.open,'uscita alla prima apertura dopo un buco nei dati');
+            else if(c.session!==p.session||!inside||(strategy&&!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)))){
+                chiudiPosizione(c,c.open,'uscita alla prima apertura fuori sessione');
+            }
         }
         if(pending){
             const p=pending;pending=null;
@@ -1363,12 +1387,12 @@ function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessi
             else if(target)chiudiPosizione(c,p.target,'target');
             continue;
         }
-        if(i===candles.length-1||!inside||!Number.isFinite(c.vwap)||c.volume<=0)continue;
+        if(i===candles.length-1||!inside||!Number.isFinite(c.vwap)||!(c.vwap>0)||!(c.volume>0))continue;
         const dev=(c.close/c.vwap-1)*100;
         let dir=0;
         const sig=signals?.[i];
         if(strategy){
-            if(!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)&&matchesBuilderRule(r,sig,signals[i-1])))continue;
+            if(!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)&&matchesBuilderRule(r,sig,gap?null:signals[i-1])))continue;
             dir=strategy.gestione_then.direzione==='trend'?(sig.hi!==null&&c.close>sig.hi?1:sig.lo!==null&&c.close<sig.lo?-1:0):dev<0?1:dev>0?-1:0;
         }else dir=dev<=-soglia?1:dev>=soglia?-1:0;
         if(dir)pending={direzione:dir,vwap:c.vwap,session:c.session,range:c.high-c.low,hi:sig?.hi,lo:sig?.lo};
@@ -1393,6 +1417,7 @@ function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessi
     return {
         trades,
         curva,
+        gapCount,
         winRate: trades.length ? vincite.length / trades.length * 100 : 0,
         profitFactor: perditeR ? profittiR / perditeR : (profittiR ? Infinity : 0),
         expectancyR: trades.length ? trades.reduce((sum, trade) => sum + trade.netR, 0) / trades.length : 0,
@@ -1485,10 +1510,27 @@ function renderGraficiBacktest(series, backtest) {
     }]);
 }
 
+function intervalloBacktestSecondi(tf) {
+    const minutes = { '1m':1, '2m':2, '5m':5, '15m':15, '30m':30, '60m':60, '1h':60, '90m':90 };
+    return Object.hasOwn(minutes, tf) ? minutes[tf]*60 : 0;
+}
+
+function candeleCompletateBacktest(series, intervalSeconds) {
+    if(!Number.isFinite(series.fetchedAt)||!(intervalSeconds>0))return [];
+    const latestOpen=series.candles.at(-1)?.time;
+    const providerTime=series.meta?.observedThrough;
+    // Un'apertura successiva prova che l'intervallo precedente è trascorso.
+    // Per l'ultima candela, non usare l'orologio locale come prova se il feed è in ritardo.
+    const observedThrough=Math.min(series.fetchedAt / 1000,
+        Number.isFinite(providerTime)&&providerTime>0 ? Math.max(latestOpen,providerTime) : latestOpen);
+    return series.candles.filter(c=>c.time+intervalSeconds<=observedThrough);
+}
+
 async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
     const parameters = leggiParametri();
     if(strategy) parameters.sessione='ALL';
-    if (!['1m','2m','5m','15m','30m','60m','1h','90m'].includes(tf)) { document.getElementById('outputConsole').textContent='Backtest VWAP disponibile solo su timeframe intraday: una candela giornaliera non rappresenta il VWAP di sessione.'; return; }
+    const intervalSeconds = intervalloBacktestSecondi(tf);
+    if (!intervalSeconds) { document.getElementById('outputConsole').textContent='Backtest VWAP disponibile solo su timeframe intraday: una candela giornaliera non rappresenta il VWAP di sessione.'; return; }
     const consoleBox = document.getElementById('outputConsole');
     consoleBox.innerHTML = `<p class="placeholder-text">Recupero candele storiche reali per ${escapeHtml(ticker)}...</p>`;
     let series;
@@ -1510,7 +1552,8 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
         return;
     }
     let backtest;
-    const candeleBacktest = series.candles.slice(0, -1);
+    parameters.intervalSeconds=intervalSeconds;
+    const candeleBacktest = candeleCompletateBacktest(series, intervalSeconds);
     if (candeleBacktest.length < 2) {
         consoleBox.innerHTML = '<div class="report-item danger">Backtest non eseguito: servono almeno due candele storiche completate.</div>';
         return;
@@ -1562,7 +1605,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
         <div class="report-section">
             <div class="report-title">${strategy ? 'Backtest Strategy Builder: '+escapeHtml(strategy.nome) : 'Backtest VWAP su candele storiche'}</div>
             <div class="report-item" style="border-left-color:${UI_COLORS.accent};">
-                Fonte: Yahoo Finance · ${series.meta.discarded || 0} candele scartate · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi: ${commissione}% per lato.
+                Fonte: Yahoo Finance · ${series.meta.discarded || 0} candele scartate · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi stimati: ${commissione}% per lato · interruzioni intraday: ${backtest.gapCount}.
             </div>
             ${tradeCount ? `
                 <div class="dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0;">
@@ -1581,10 +1624,10 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
             ${sessionTable}
             ${hourSummary}
             <div class="report-item">
-                ${strategy ? 'Regole AND: VWAP = deviazione assoluta %, volume = rapporto rispetto alle 20 candele precedenti, sweep = escursione % oltre il massimo/minimo delle 10 precedenti con rientro in chiusura (proxy OHLC, non order flow). Trend = chiusura oltre estremi delle 10 precedenti. Stop SWING = estremo precedente; stop 1R con target fisso = range della candela segnale; target VWAP usa R/R 2 se stop 1R. ' : ''}Simulazione: ultima candela esclusa perché potenzialmente incompleta; VWAP stimato con HLC3 e volume per candela; ingresso all’apertura della candela successiva al segnale; target e stop definiti dalla strategia. Per VWAP standard il target è il VWAP del segnale e lo stop deriva dal R/R. Se stop e target sono toccati nella stessa candela, viene conteggiato prima lo stop. Le commissioni sono applicate a entrata e uscita.
+                ${strategy ? 'Regole AND: VWAP = deviazione assoluta %, volume = rapporto rispetto alle 20 candele precedenti, sweep = escursione % oltre il massimo/minimo delle 10 precedenti con rientro in chiusura (proxy OHLC, non order flow). Trend = chiusura oltre estremi delle 10 precedenti. Stop SWING = estremo precedente; stop 1R con target fisso = range della candela segnale; target VWAP usa R/R 2 se stop 1R. ' : ''}Simulazione: candele non ancora terminate al momento dello scaricamento escluse; VWAP stimato con HLC3 e volume per candela; ingresso all’apertura della candela successiva al segnale; target e stop definiti dalla strategia. Per VWAP standard il target è il VWAP del segnale e lo stop deriva dal R/R. L’apertura ha priorità; se entrambi i livelli vengono toccati dopo l’apertura, viene conteggiato prima lo stop. Dopo un buco nello storico, gli ingressi in attesa sono annullati e le posizioni ancora aperte sono chiuse al primo prezzo osservato secondo le regole del modello. L’ultima posizione residua è valorizzata alla chiusura del campione. I costi stimati sono applicati a entrata e uscita.
             </div>
             <div class="report-item warning">
-                Dati Yahoo Finance con ritardo e copertura variabili; slippage reale, spread, liquidità, esecuzione e survivorship bias non sono modellati. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
+                Dati Yahoo Finance con ritardo e copertura variabili; spread storico, slippage variabile, liquidità e survivorship bias non sono modellati. Gli esiti fra candele mancanti non sono osservabili. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
             </div>
         </div>`;
 }
@@ -1805,6 +1848,7 @@ async function salvaTradeJournal(event) {
     event.preventDefault();
     const form = document.getElementById('journalTradeForm');
     const button = document.getElementById('journalSaveButton');
+    if (button.disabled) return;
     const fields = new FormData(form);
     const ticker = String(fields.get('ticker') || '').trim().toUpperCase();
     const direction = String(fields.get('direction') || '');
@@ -1870,18 +1914,11 @@ async function salvaTradeJournal(event) {
             return;
         }
     }
-    const { data: { session }, error: sessionError } = await sb.auth.getSession();
-    if (sessionError) {
-        toast(`Sessione non verificabile: ${sessionError.message}`, 'error');
-        return;
-    }
-    if (!session?.user) {
-        toast('Accedi per salvare un trade nel Journal.', 'error');
-        return;
-    }
-
     button.disabled = true;
     try {
+        const { data: { session } = {}, error: sessionError } = await sb.auth.getSession();
+        if (sessionError) throw Error(`Sessione non verificabile: ${sessionError.message}`);
+        if (!session?.user) throw Error('Accedi per salvare un trade nel Journal.');
         const { data: savedTrade, error } = await sb.from('journals').insert({
             user_id: session.user.id,
             ticker,
@@ -1960,7 +1997,27 @@ async function caricaDiario({ refreshDebrief = false } = {}) {
     await Promise.all([caricaTradeJournal({ refreshDebrief }), caricaReportAnalisi()]);
 }
 
+function journalHasRealizedPnl(trade) {
+    return ['win', 'loss', 'breakeven'].includes(trade.result) && Number.isFinite(recordedNumber(trade.pnl));
+}
+
+async function loadJournalRows() {
+    const fields = 'id,ticker,direction,timeframe,strategy_name,entry_time,entry_price,stop_loss,take_profit,risk_reward,exit_price,pnl,result,session_tag,emotional_state,mistake_tag,notes,screenshot_url';
+    const rows = [];
+    for (let offset = 0; offset <= 20000; offset += 500) {
+        const { data, error } = await sb.from('journals').select(fields)
+            .order('entry_time', { ascending: false }).order('id').range(offset, offset + 499);
+        if (error) throw error;
+        if (!Array.isArray(data)) throw Error('Risposta Journal non valida.');
+        rows.push(...data);
+        if (rows.length > 20000) throw Error('Archivio Journal oltre 20.000 righe.');
+        if (data.length < 500) return rows;
+    }
+}
+
+let journalRequestId = 0;
 async function caricaTradeJournal({ refreshDebrief = false } = {}) {
+    const requestId = ++journalRequestId;
     const wrap = document.getElementById('diarioWrap');
     const elDisc = document.getElementById('kpiDisciplina');
     const elEmotion = document.getElementById('kpiErroreFrequente');
@@ -1973,12 +2030,8 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
     if (elBiasPnl) elBiasPnl.textContent = '—';
     wrap.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
-        const { data, error } = await sb.from('journals')
-            .select('id,ticker,direction,timeframe,strategy_name,entry_time,entry_price,stop_loss,take_profit,risk_reward,exit_price,pnl,result,session_tag,emotional_state,mistake_tag,notes,screenshot_url')
-            .order('entry_time', { ascending: false })
-            .limit(500);
-        if (error) throw error;
-        const trades = data || [];
+        const trades = await loadJournalRows();
+        if (requestId !== journalRequestId) return;
         const journalSnapshot = costruisciTraderMemory(trades);
         journalSnapshot.loadedAt = Date.now();
         window.omnitradeJournalSnapshot = journalSnapshot;
@@ -1997,7 +2050,7 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
             if (elDisc) elDisc.textContent = 'N/D';
             if (elEmotion) elEmotion.textContent = 'Nessun dato';
         }
-        const closedWithPnl = trades.filter(trade => trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl)));
+        const closedWithPnl = trades.filter(journalHasRealizedPnl);
         const pnlSum = group => closedWithPnl
             .filter(group)
             .reduce((sum, trade) => sum + Number(trade.pnl), 0);
@@ -2011,7 +2064,9 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
             await generaDailyDebrief({ automatic: true, trades, force: refreshDebrief });
             return;
         }
-        const rows = trades.slice(0, 100).map(trade => {
+        // Keep older open trades actionable; constrain only the completed history.
+        let closedShown = 0;
+        const rows = trades.filter(trade => trade.result === 'open' || closedShown++ < 100).map(trade => {
             const date = trade.entry_time ? new Date(trade.entry_time).toLocaleString('it-IT') : '—';
             let screenshot = '';
             try {
@@ -2036,6 +2091,7 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
         wrap.querySelectorAll('[data-journal-close]').forEach(button=>button.addEventListener('click',()=>chiudiTradeJournal(button.dataset.journalClose)));
         await generaDailyDebrief({ automatic: true, trades, force: refreshDebrief });
     } catch (error) {
+        if (requestId !== journalRequestId) return;
         window.omnitradeJournalSnapshot = null;
         window.omnitradeJournalContextError = error.message;
         const memoryOutput = document.getElementById('traderMemoryOutput');
@@ -2066,9 +2122,7 @@ function chiudiTradeJournal(id){
     }});
 }
 function costruisciTraderMemory(trades) {
-    const closedTrades = trades.filter(trade =>
-        trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl))
-    );
+    const closedTrades = trades.filter(journalHasRealizedPnl);
     const groupBy = key => {
         const groups = new Map();
         closedTrades.forEach(trade => {
@@ -2109,7 +2163,7 @@ function costruisciTraderMemory(trades) {
         if (!mistake) return;
         const item = mistakes.get(mistake) || { name: mistake, count: 0, closedCount: 0, pnl: 0 };
         item.count += 1;
-        if (trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl))) {
+        if (journalHasRealizedPnl(trade)) {
             item.closedCount += 1;
             item.pnl += Number(trade.pnl);
         }
@@ -3526,27 +3580,32 @@ const briefingTime = value => new Date(value).toLocaleString('it-IT', {timeZone:
 function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
     if (!/^BEGIN:VCALENDAR/m.test(raw)) throw new Error('Calendario '+source+' non valido');
     const events = [];
+    let parsed = 0;
+    const effectiveSource = source === 'BLS' && /^X-OMNITRADE-SOURCE:BLS-MONTHLY-LIST\r?$/m.test(raw) ? 'BLS, calendario mensile' : source;
     const chunks = raw.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT').slice(1);
     if (!chunks.length) throw new Error('Calendario senza eventi leggibili');
+    const eastern = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
     for (const chunk of chunks) {
         const title = chunk.match(/^SUMMARY(?:;[^:\r\n]*)?:(.+)$/m)?.[1]?.trim().replace(/\\([,;])/g,'$1');
         const date = chunk.match(/^DTSTART([^:\r\n]*):(\d{8}T\d{6}Z?)\s*$/m);
-        if (!title || !date || /^STATUS:CANCELLED/m.test(chunk)) continue;
+        if (!title || !date) continue;
         const v = date[2];
         const target = Date.UTC(+v.slice(0,4), +v.slice(4,6)-1, +v.slice(6,8), +v.slice(9,11), +v.slice(11,13), +v.slice(13,15));
         let time = target;
         if (!v.endsWith('Z')) {
             // BLS pubblica gli orari in Eastern Time. Gestione DST via Intl.
-            if (date[1] && !/TZID=(?:America\/New_York|US\/Eastern|Eastern Standard Time)/i.test(date[1])) continue;
-            const formatter = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
+            if (date[1] && !/(?:^|;)TZID="?(?:America\/New_York|US[-\/]Eastern|Eastern Standard Time)"?(?:;|$)/i.test(date[1])) continue;
             for (let i=0;i<2;i++) {
-                const p = Object.fromEntries(formatter.formatToParts(new Date(time)).map(x=>[x.type,x.value]));
+                const p = Object.fromEntries(eastern.formatToParts(new Date(time)).map(x=>[x.type,x.value]));
                 const local = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
                 time += target-local;
             }
         }
-        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source});
+        parsed++;
+        if (/^STATUS:CANCELLED/m.test(chunk)) continue;
+        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source:effectiveSource});
     }
+    if (!parsed) throw new Error('Calendario '+source+' senza date leggibili');
     return events.sort((a,b)=>a.time-b.time).slice(0,15);
 }
 // Calendari ufficiali: date senza orario quando la fonte non lo pubblica.
@@ -3905,6 +3964,27 @@ document.addEventListener('keydown', event => {
     selectedTab?.focus();
 });
 
+function recordedNumber(value) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return NaN;
+    return Number(value);
+}
+
+function portfolioPnl(direction, entry, exit, quantity) {
+    const [opening, closing, size] = [entry, exit, quantity].map(recordedNumber);
+    if (!['long', 'short'].includes(direction)
+        || ![opening, closing, size].every(value => Number.isFinite(value) && value > 0)) {
+        throw Error('Direzione, prezzi o quantità della posizione non validi.');
+    }
+    const pnl = (direction === 'long' ? closing - opening : opening - closing) * size;
+    if (!Number.isFinite(pnl)) throw Error('P&L fuori intervallo.');
+    return pnl === 0 ? 0 : pnl;
+}
+
+function portfolioUsdQuote(quote) {
+    return ['fresh', 'indicative'].includes(quote?.freshness)
+        && quote.currency === 'USD' && Number.isFinite(quote.price) && quote.price > 0;
+}
+
 function aggiornaDashboardPortfolio(snapshot) {
     snapshot.updatedAt = Date.now();
     window.omnitradePortfolioSnapshot = snapshot;
@@ -3945,12 +4025,15 @@ function impostaModalita(m) {
 }
 
 async function prendiPrezzoLive(inputId, tickerSourceId) {
-    const ticker = document.getElementById(tickerSourceId).value.trim().toUpperCase();
+    const source = document.getElementById(tickerSourceId);
+    const ticker = source.value.trim().toUpperCase();
     if (!ticker) { toast('Scrivi prima un ticker.', 'error'); return; }
     try {
-        const p = await ottieniUltimoPrezzo(ticker);
-        document.getElementById(inputId).value = p;
-        toast('Prezzo live recuperato per ' + ticker + '.', 'success');
+        const quote = await ottieniQuotaMercato(ticker);
+        if (!portfolioUsdQuote(quote)) throw Error('Quota USD recente non disponibile');
+        if (source.value.trim().toUpperCase() !== ticker) return;
+        document.getElementById(inputId).value = quote.price;
+        toast('Quota indicativa USD recuperata per ' + ticker + '.', 'success');
     } catch (e) {
         toast('Live non disponibile (' + e.message + '). Inseriscilo manualmente.', 'error');
     }
@@ -3958,7 +4041,7 @@ async function prendiPrezzoLive(inputId, tickerSourceId) {
 
 async function registraMovimento() {
     const tipo = document.getElementById('movTipo').value;
-    const importo = parseFloat(document.getElementById('movImporto').value);
+    const importo = recordedNumber(document.getElementById('movImporto').value);
     const nota = document.getElementById('movNota').value.trim();
     if (!['deposito','prelievo'].includes(tipo)||!Number.isFinite(importo)||importo <= 0) { toast('Inserisci un importo valido.', 'error'); return; }
     try {
@@ -3979,12 +4062,17 @@ async function registraMovimento() {
 async function registraApertura() {
     const ticker = document.getElementById('posTicker').value.trim().toUpperCase();
     const direzione = document.getElementById('posDirezione').value;
-    const quantita = parseFloat(document.getElementById('posQuantita').value);
-    const prezzo = parseFloat(document.getElementById('posPrezzo').value);
-    const rrValRaw = document.getElementById('posRR').value;
-    const rr = rrValRaw ? parseFloat(rrValRaw) : null;
+    const quantita = recordedNumber(document.getElementById('posQuantita').value);
+    const prezzo = recordedNumber(document.getElementById('posPrezzo').value);
+    const rrValRaw = document.getElementById('posRR').value.trim();
+    const rr = rrValRaw ? recordedNumber(rrValRaw) : null;
     const nota = document.getElementById('posNota').value.trim();
-    if (!ticker || !quantita || quantita <= 0 || !prezzo || prezzo <= 0) { toast("Compila ticker, quantità e prezzo d'ingresso.", 'error'); return; }
+    if (!/^[A-Z0-9.^=-]{1,40}$/.test(ticker) || !['long', 'short'].includes(direzione)
+        || ![quantita, prezzo].every(value => Number.isFinite(value) && value > 0)
+        || (rr != null && (!Number.isFinite(rr) || rr <= 0))) {
+        toast("Controlla ticker, direzione, quantità, prezzo d'ingresso e R/R.", 'error');
+        return;
+    }
     try {
         const { data: posizione, error } = await sb.from('wallet_posizioni')
             .insert({ modalita: modalitaCorrente, ticker, direzione, quantita, prezzo_ingresso: prezzo, rr_pianificato: rr, stato: 'aperta', nota: nota || null })
@@ -4001,12 +4089,15 @@ async function registraApertura() {
 
 async function chiediChiusura(id, ticker) {
     let suggerito = '';
-    try { suggerito = String(await ottieniUltimoPrezzo(ticker)); } catch (e) { /* manuale */ }
+    try {
+        const quote = await ottieniQuotaMercato(ticker);
+        if (portfolioUsdQuote(quote)) suggerito = String(quote.price);
+    } catch { /* Inserimento manuale. */ }
     apriModale({
         titolo: 'Chiudi posizione — ' + ticker,
         campi: [{ id: 'prezzoUscita', label: 'Prezzo di uscita' + (suggerito ? ' (quota indicativa, verifica con il broker)' : ' (inseriscilo manualmente)'), tipo: 'number', valore: suggerito, placeholder: 'Prezzo di chiusura' }],
         testoConferma: 'Chiudi posizione',
-        onConferma: (v) => eseguiChiusura(id, parseFloat(v.prezzoUscita))
+        onConferma: (v) => eseguiChiusura(id, recordedNumber(v.prezzoUscita))
     });
 }
 
@@ -4015,9 +4106,9 @@ async function eseguiChiusura(id, prezzoUscita) {
     try {
         const { data, error } = await sb.from('wallet_posizioni').select('*').eq('id', id).single();
         if (error) throw error;
-        const pnl = (data.direzione === 'long' ? (prezzoUscita - data.prezzo_ingresso) : (data.prezzo_ingresso - prezzoUscita)) * data.quantita;
+        if (data.stato !== 'aperta') throw Error('Posizione non aperta');
+        const pnl = portfolioPnl(data.direzione, data.prezzo_ingresso, prezzoUscita, data.quantita);
         const esito = pnl > 0 ? 'vincita' : (pnl < 0 ? 'perdita' : null);
-        if(data.stato!=='aperta'||!Number.isFinite(pnl))throw Error('Posizione non aperta o P&L non valido');
         const { data:closed,error:err2 }=await sb.from('wallet_posizioni').update({prezzo_uscita:prezzoUscita,stato:'chiusa',chiusa_il:new Date().toISOString(),pnl,esito}).eq('id',id).eq('stato','aperta').select('id').maybeSingle();
         if(err2)throw err2;
         if(!closed)throw Error('Posizione già chiusa o non disponibile');
@@ -4061,13 +4152,14 @@ function disegnaEquity(labels, valori) {
 
 async function loadPortfolioRows(table,order,mode){
     const rows=[];
-    for(let offset=0;offset<20000;offset+=500){
+    for(let offset=0;offset<=20000;offset+=500){
         const {data,error}=await sb.from(table).select('*').eq('modalita',mode).order(order).order('id').range(offset,offset+499);
         if(error)throw error;
-        rows.push(...(data||[]));
-        if(!data||data.length<500)return rows;
+        if(!Array.isArray(data))throw Error('Risposta Portfolio non valida.');
+        rows.push(...data);
+        if(rows.length>20000)throw Error('Archivio oltre 20.000 righe: impossibile calcolare metriche complete.');
+        if(data.length<500)return rows;
     }
-    throw Error('Archivio oltre 20.000 righe: impossibile calcolare metriche complete.');
 }
 let portfolioRequestId=0;
 async function ricalcolaPortafoglio({ quiet = false } = {}) {
@@ -4085,8 +4177,13 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
     try {
         const [movimenti,posizioni]=await Promise.all([loadPortfolioRows('wallet_movimenti','creato_il',mode),loadPortfolioRows('wallet_posizioni','aperta_il',mode)]);
         if(!current())return;
-        const chiuse = posizioni.filter(p => p.stato === 'chiusa' && p.pnl!=null && Number.isFinite(Number(p.pnl)));
+        const chiuse = posizioni.filter(p => p.stato === 'chiusa');
         const aperte = posizioni.filter(p => p.stato === 'aperta');
+        if (chiuse.some(p => !Number.isFinite(recordedNumber(p.pnl)) || !p.chiusa_il || !Number.isFinite(Date.parse(p.chiusa_il)))
+            || movimenti.some(m => !['deposito', 'prelievo'].includes(m.tipo) || !Number.isFinite(recordedNumber(m.importo))
+                || recordedNumber(m.importo) <= 0 || !m.creato_il || !Number.isFinite(Date.parse(m.creato_il)))) {
+            throw Error('Archivio Portfolio incompleto: P&L, importo o data non validi.');
+        }
 
         const depTot = movimenti.filter(m => m.tipo === 'deposito').reduce((s, m) => s + Number(m.importo), 0);
         const prelTot = movimenti.filter(m => m.tipo === 'prelievo').reduce((s, m) => s + Number(m.importo), 0);
@@ -4095,11 +4192,11 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
 
         const vincite = chiuse.filter(p => Number(p.pnl) > 0);
         const perdite = chiuse.filter(p => Number(p.pnl) < 0);
-        const winrate = (vincite.length + perdite.length) > 0 ? (vincite.length / (vincite.length + perdite.length) * 100) : 0;
+        const winrate = chiuse.length ? vincite.length / chiuse.length * 100 : null;
         const sommaVincite = vincite.reduce((s, p) => s + Number(p.pnl), 0);
         const sommaPerditeAbs = Math.abs(perdite.reduce((s, p) => s + Number(p.pnl), 0));
         const profitFactor = sommaPerditeAbs > 0 ? (sommaVincite / sommaPerditeAbs) : (sommaVincite > 0 ? Infinity : 0);
-        const rrConRR = posizioni.filter(p => p.rr_pianificato != null);
+        const rrConRR = posizioni.filter(p => Number.isFinite(recordedNumber(p.rr_pianificato)) && recordedNumber(p.rr_pianificato) > 0);
         const rrMedioPianificato = rrConRR.length > 0 ? rrConRR.reduce((s, p) => s + Number(p.rr_pianificato), 0) / rrConRR.length : null;
         const mediaVincita = vincite.length > 0 ? sommaVincite / vincite.length : 0;
         const mediaPerdita = perdite.length > 0 ? sommaPerditeAbs / perdite.length : 0;
@@ -4127,7 +4224,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
             pnl: (pnlTot >= 0 ? '+$' : '-$') + Math.abs(pnlTot).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
             pnlValue: pnlTot,
             openPositions: aperte.length,
-            winRate: (vincite.length + perdite.length) ? `${winrate.toFixed(1)}%` : '—',
+            winRate: winrate == null ? '—' : `${winrate.toFixed(1)}%`,
             profitFactor: chiuse.length ? profitFactorLabel : '—',
             drawdown: chiuse.length ? '-$' + drawdownMassimo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
         });
@@ -4137,51 +4234,54 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         const segnoPnl = pnlTot >= 0 ? '+$' : '-$';
         animaContatore('kpiPnl', Math.abs(pnlTot), { prefisso: segnoPnl, decimali: 2 });
         document.getElementById('kpiPnl').style.color = pnlTot >= 0 ? UI_COLORS.up : UI_COLORS.down;
-        animaContatore('kpiWinrate', winrate, { suffisso: '%', decimali: 1 });
-        document.getElementById('kpiProfitFactor').innerText = isFinite(profitFactor) ? profitFactor.toFixed(2) : '∞';
+        if (winrate == null) document.getElementById('kpiWinrate').textContent = '—';
+        else animaContatore('kpiWinrate', winrate, { suffisso: '%', decimali: 1 });
+        document.getElementById('kpiProfitFactor').innerText = chiuse.length ? profitFactorLabel : '—';
         document.getElementById('kpiRR').innerText = rrRealizzato != null ? ('1:' + rrRealizzato.toFixed(2)) : (rrMedioPianificato != null ? ('~1:' + rrMedioPianificato.toFixed(2) + ' (piano)') : '-');
         animaContatore('kpiAperte', aperte.length, { decimali: 0 });
 
         if (aperte.length === 0) {
             aggiornaMarkupPosizioni('<p class="placeholder-text">Nessuna posizione aperta in modalità ' + modalitaCorrente + '.</p>');
         } else {
-            // FIX 6: Fetch prezzi live da Binance per crypto, Yahoo Finance per altri — calcola P&L latente
+            // Solo quote USD non scadute; non convertire implicitamente da altre valute.
             aggiornaMarkupPosizioni('<div class="skeleton" style="height:80px;"></div>');
             const quotes=new Map();
             const symbols=[...new Set(aperte.map(p=>p.ticker))];
             for(let i=0;i<symbols.length;i+=5) await Promise.allSettled(symbols.slice(i,i+5).map(async ticker=>{
                 const quote=await ottieniQuotaMercato(ticker);
-                if(quote.freshness!=='stale'&&quote.currency==='USD')quotes.set(ticker,quote);
+                if(portfolioUsdQuote(quote))quotes.set(ticker,quote);
             }));
             if(!current())return;
             const righe = aperte.map(p => {
                 const quote=quotes.get(p.ticker);
                 const prezzoLive=quote?.price;
-                let pnlLatente = '-', pnlClass = '', pnlStr = '-';
-                if (prezzoLive != null && Number(p.prezzo_ingresso)>0 && Number(p.quantita)>0 && ['long','short'].includes(p.direzione)) {
-                    pnlLatente = (p.direzione === 'long'
-                        ? (prezzoLive - Number(p.prezzo_ingresso))
-                        : (Number(p.prezzo_ingresso) - prezzoLive)) * Number(p.quantita);
+                let pnlClass = '', pnlStr = 'N/D';
+                try {
+                    const pnlLatente = portfolioPnl(p.direzione, p.prezzo_ingresso, prezzoLive, p.quantita);
                     pnlStr = (pnlLatente >= 0 ? '+$' : '-$') + Math.abs(pnlLatente).toFixed(2);
                     pnlClass = pnlLatente >= 0 ? 'dev-pos' : 'dev-neg';
-                }
+                } catch { /* Una quota o posizione incompleta non produce P&L. */ }
                 return `<tr>
                 <td>${new Date(p.aperta_il).toLocaleString('it-IT')}</td>
                 <td>${escapeHtml(p.ticker)}</td>
-                <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${p.direzione.toUpperCase()}</span></td>
+                <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${escapeHtml(String(p.direzione || '').toUpperCase())}</span></td>
                 <td>${Number(p.quantita)}</td>
                 <td>$${Number(p.prezzo_ingresso).toLocaleString('en-US')}</td>
                 <td>${prezzoLive != null ? '$' + prezzoLive.toLocaleString('en-US', {maximumFractionDigits: 4}) : 'N/D'}${quote ? '<br><small>'+escapeHtml(quote.source)+' · '+escapeHtml(briefingTime(quote.quotedAt))+'</small>' : ''}</td>
                 <td class="${pnlClass}">${pnlStr}</td>
-                <td>${p.rr_pianificato != null ? '1:' + p.rr_pianificato : '-'}</td>
-                <td><button class="btn-sec" style="width:auto;padding:8px 14px;" onclick="chiediChiusura('${p.id}','${escapeHtml(p.ticker)}')">Chiudi</button></td>
+                <td>${Number.isFinite(recordedNumber(p.rr_pianificato)) ? '1:' + Number(p.rr_pianificato) : '-'}</td>
+                <td><button class="btn-sec" style="width:auto;padding:8px 14px;" data-portfolio-close="${escapeHtml(String(p.id))}" data-ticker="${escapeHtml(p.ticker)}">Chiudi</button></td>
             </tr>`;
             }).join('');
             aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Ultima quota USD</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
+            [wrapAperte, wrapAperteHome].filter(Boolean).forEach(wrap => {
+                wrap.querySelectorAll('[data-portfolio-close]').forEach(button => button.addEventListener('click',
+                    () => chiediChiusura(button.dataset.portfolioClose, button.dataset.ticker)));
+            });
         }
 
         const eventiStorico = movimenti.map(m => ({ data: m.creato_il, tipo: m.tipo === 'deposito' ? 'Deposito' : 'Prelievo', dettaglio: m.nota || '-', valore: (m.tipo === 'deposito' ? 1 : -1) * Number(m.importo) }))
-            .concat(chiuse.map(p => ({ data: p.chiusa_il, tipo: 'Posizione Chiusa', dettaglio: p.ticker + ' ' + p.direzione.toUpperCase(), valore: Number(p.pnl) })))
+            .concat(chiuse.map(p => ({ data: p.chiusa_il, tipo: 'Posizione Chiusa', dettaglio: p.ticker + ' ' + String(p.direzione || '').toUpperCase(), valore: Number(p.pnl) })))
             .sort((a, b) => new Date(b.data) - new Date(a.data)).slice(0, 40);
 
         if (eventiStorico.length === 0) {
@@ -4209,6 +4309,14 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
     } catch (e) {
         if(!current())return;
         window.omnitradePortfolioContextError = e.message;
+        ['kpiSaldo', 'kpiPnl', 'kpiWinrate', 'kpiProfitFactor', 'kpiRR', 'kpiAperte', 'kpiMaxDrawdown', 'kpiExpectancy', 'kpiRecoveryFactor'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '—';
+        });
+        if (equityChart) {
+            equityChart.destroy();
+            equityChart = null;
+        }
         aggiornaDashboardPortfolio({
             mode: modalitaCorrente, balance: '—', pnl: '—', winRate: '—', profitFactor: '—', drawdown: '—'
         });
