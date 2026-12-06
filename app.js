@@ -3549,6 +3549,33 @@ function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
     }
     return events.sort((a,b)=>a.time-b.time).slice(0,15);
 }
+// Calendari ufficiali: date senza orario quando la fonte non lo pubblica.
+const calendarSources = ['BLS','BEA','FOMC','BCE riunioni'];
+function parseCentralBankCalendar(raw, source, now = Date.now()) {
+    const rows = [];
+    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    if(source==='FOMC') {
+        const sections=raw.split(/(\d{4}) FOMC Meetings/);
+        for(let i=1;i<sections.length;i+=2) {
+            const year=+sections[i];
+            const matches=sections[i+1].matchAll(/fomc-meeting__month[^>]*>\s*(?:<strong>)?\s*([A-Za-z]+)\s*(?:<\/strong>)?\s*<\/div>\s*<div[^>]*fomc-meeting__date[^>]*>\s*(\d{1,2})\s*[-–]\s*(\d{1,2})/g);
+            for(const m of matches) {
+                const month=months.indexOf(m[1]);
+                if(month<0 || +m[3]<+m[2]) continue;
+                rows.push({year,month,day:+m[3],title:'FOMC — ultimo giorno della riunione'});
+            }
+        }
+    } else if(source==='BCE riunioni') {
+        for(const m of raw.matchAll(/<dt[^>]*>\s*(\d{2})\/(\d{2})\/(\d{4})\s*<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)) {
+            if(/monetary policy meeting/i.test(m[4]) && !/non-monetary/i.test(m[4]) && /Day 2/i.test(m[4])) rows.push({year:+m[3],month:+m[2]-1,day:+m[1],title:'BCE — riunione di politica monetaria e conferenza stampa'});
+        }
+    }
+    if(!rows.length) throw new Error('Calendario '+source+' non leggibile');
+    const localDay=t=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
+    const today=localDay(now), limit=localDay(now+72*3600000);
+    return rows.map(r=>{const date=new Date(Date.UTC(r.year,r.month,r.day));return {title:r.title,source,time:date.getTime(),dateOnly:date.toISOString().slice(0,10)};})
+        .filter(r=>r.dateOnly>=today&&r.dateOnly<=limit);
+}
 function parseOfficialNews(raw, source, now = Date.now()) {
     const doc = new DOMParser().parseFromString(raw,'application/xml');
     if (doc.querySelector('parsererror') || !doc.querySelector('rss, feed, RDF')) throw new Error('Feed non valido');
@@ -3580,6 +3607,8 @@ async function loadMarketIntelligence(force = false) {
         const feeds = [
             ['BLS','bls-calendar',parseBlsCalendar],
             ['BEA','bea-calendar',raw=>parseBlsCalendar(raw,Date.now(),'BEA')],
+            ['FOMC','fed-calendar',raw=>parseCentralBankCalendar(raw,'FOMC')],
+            ['BCE riunioni','ecb-calendar',raw=>parseCentralBankCalendar(raw,'BCE riunioni')],
             ['Federal Reserve','fed-news',raw=>parseOfficialNews(raw,'Federal Reserve')],
             ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')]
         ];
@@ -3615,16 +3644,16 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
         lines.push(asset.label+': '+asset.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' '+asset.currency+' | '+change+' | '+asset.source+' (indicativo) | '+briefingTime(asset.quotedAt)+(now-asset.quotedAt>900000?' | non recente':''));
     }
     lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
-    for(const source of ['BLS','BEA']){
+    for(const source of calendarSources){
         const calendar=snapshot.results.find(x=>x.source===source);
         if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.');
         else if(!calendar.items.length)lines.push('Nessuna pubblicazione '+source+' rilevata nell’intervallo.');
     }
-    const upcoming=snapshot.results.filter(x=>['BLS','BEA'].includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.time>=now&&x.time<=now+72*3600000).sort((a,b)=>a.time-b.time);
-    for(const e of upcoming)lines.push(briefingTime(e.time)+' — '+e.title+' ['+e.source+']');
-    lines.push('Copertura calendario: BLS e BEA USA; riunioni Fed/BCE e dati societari non ancora coperti automaticamente.');
+    const upcoming=snapshot.results.filter(x=>calendarSources.includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.dateOnly || (x.time>=now&&x.time<=now+72*3600000)).sort((a,b)=>a.time-b.time);
+    for(const e of upcoming)lines.push((e.dateOnly ? e.dateOnly.split('-').reverse().join('/')+' (orario non pubblicato)' : briefingTime(e.time))+' — '+e.title+' ['+e.source+']');
+    lines.push('Copertura calendario: BLS, BEA, FOMC e BCE; dati societari non ancora coperti automaticamente.');
     lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');
-    for(const feed of snapshot.results.filter(x=>!['BLS','BEA'].includes(x.source))) {
+    for(const feed of snapshot.results.filter(x=>!calendarSources.includes(x.source))) {
         if(!feed.ok) lines.push(feed.source+': fonte non disponibile.');
         else if(!feed.items.length) lines.push(feed.source+': nessun comunicato recente rilevato.');
         else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']');
