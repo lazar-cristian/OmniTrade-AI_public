@@ -69,8 +69,10 @@ function caricaChartJs() {
 // Trasporto centralizzato: niente proxy CORS pubblici, timeout espliciti.
 async function fetchConFallback(tipo, params, urlDiretto) {
     const query = new URLSearchParams({ tipo, ...params });
-    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${query}`;
-    const attempts = [{ url: edgeUrl, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } }];
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data-rebuild?${query}`;
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session?.access_token)throw Error('Sessione non disponibile per dati di mercato');
+    const attempts = [{ url: edgeUrl, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + session.access_token } }];
     if (tipo === 'yahoo' && params.ticker) attempts.push({ url: urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com') });
     for (const attempt of attempts) {
         try {
@@ -982,13 +984,15 @@ function aggiungiVWAPDiSessione(candles, timezone, timeframe) {
 
 async function fetchYahooChart(ticker, interval, range) {
     const params = new URLSearchParams({ tipo: 'yahoo', ticker, interval, range });
-    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${params}`;
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data-rebuild?${params}`;
     let erroreEdge;
     try {
+        const {data:{session}}=await sb.auth.getSession();
+        if(!session?.access_token)throw Error('Sessione non disponibile');
         const response = await fetch(edgeUrl, {
             signal: AbortSignal.timeout(7000),
             cache: 'no-store',
-            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
+            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` }
         });
         if (!response.ok) throw new Error(`Edge Function HTTP ${response.status}`);
         return await response.json();
@@ -3328,7 +3332,7 @@ async function inviaRichiestaAICopilot(promptText, { level = 'trading', context 
     if (!session) throw new Error('Sessione non attiva. Effettua l\'accesso per usare l\'AI Copilot.');
     const contextText = context == null ? await preparaContestoCopilot() : context;
 
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai`, {
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai-rebuild`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
