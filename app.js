@@ -66,52 +66,19 @@ function caricaChartJs() {
 }
 
 /* ============ PROXY CORS & FETCH HELPER ============ */
+// Trasporto centralizzato: niente proxy CORS pubblici, timeout espliciti.
 async function fetchConFallback(tipo, params, urlDiretto) {
-    // 1. Edge Function Supabase (server-side, nessun CORS) — con anon key per compatibilità
-    try {
-        const queryParams = new URLSearchParams({ tipo, ...params }).toString();
-        const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${queryParams}`;
-        const resp = await fetch(edgeUrl, { headers: { 'apikey': SUPABASE_PUBLISHABLE_KEY, 'Authorization': 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } });
-        if (resp.ok) { console.log(`[Proxy 1-Supabase] OK per ${tipo}`); return resp; }
-        console.warn(`[Proxy 1-Supabase] status ${resp.status} per ${tipo}`);
-    } catch (e) { console.warn(`[Proxy 1-Supabase] errore per ${tipo}:`, e.message); }
-
-    // Per Yahoo Finance: prova prima query2 direttamente (a volte risponde senza CORS issues)
-    if (tipo === 'yahoo' && params.ticker) {
+    const query = new URLSearchParams({ tipo, ...params });
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data?${query}`;
+    const attempts = [{ url: edgeUrl, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + SUPABASE_PUBLISHABLE_KEY } }];
+    if (tipo === 'yahoo' && params.ticker) attempts.push({ url: urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com') });
+    for (const attempt of attempts) {
         try {
-            const q2url = urlDiretto.replace('query1.finance.yahoo.com', 'query2.finance.yahoo.com');
-            const resp = await fetch(q2url, { mode: 'cors' });
-            if (resp.ok) { console.log(`[Proxy 2-Yahoo-q2] OK per ${tipo}`); return resp; }
-        } catch (e) { console.warn(`[Proxy 2-Yahoo-q2] errore:`, e.message); }
+            const response = await fetch(attempt.url, { headers: attempt.headers, cache: 'no-store', signal: AbortSignal.timeout(7000) });
+            if (response.ok) return response;
+        } catch (error) { console.warn('[Market Data]', tipo, error.message); }
     }
-
-    // 2. corsproxy.io
-    try {
-        const resp = await fetch(`https://corsproxy.io/?${encodeURIComponent(urlDiretto)}`);
-        if (resp.ok) { console.log(`[Proxy 3-corsproxy.io] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 3-corsproxy.io] errore:`, e.message); }
-
-    // 3. allorigins.win
-    try {
-        const resp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(urlDiretto)}`);
-        if (resp.ok) { console.log(`[Proxy 4-allorigins] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 4-allorigins] errore:`, e.message); }
-
-    // 4. cors-anywhere su Heroku (pubblico)
-    try {
-        const resp = await fetch(`https://cors-anywhere.herokuapp.com/${urlDiretto}`, {
-            headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        });
-        if (resp.ok) { console.log(`[Proxy 5-cors-anywhere] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 5-cors-anywhere] errore:`, e.message); }
-
-    // 5. thingproxy.freeboard.io
-    try {
-        const resp = await fetch(`https://thingproxy.freeboard.io/fetch/${urlDiretto}`);
-        if (resp.ok) { console.log(`[Proxy 6-thingproxy] OK per ${tipo}`); return resp; }
-    } catch (e) { console.warn(`[Proxy 6-thingproxy] errore:`, e.message); }
-
-    throw new Error("Tutti i canali di connessione proxy CORS hanno fallito. Verifica che la Edge Function Supabase 'external-data' sia deployata e che la connessione internet sia attiva.");
+    throw new Error('Fonte non disponibile: ' + tipo);
 }
 
 /* ============ AUTENTICAZIONE: LOGIN / REGISTRAZIONE REALE ============
@@ -889,35 +856,76 @@ function rangePerTimeframe(tf) {
     return mappa[tf] || "1mo";
 }
 
-async function ottieniQuotaMercato(ticker) {
+// Quote normalizzate. Il timestamp del trade non è l'ora del download.
+const marketQuoteCache = new Map();
+const marketQuotePending = new Map();
+const cryptoSpotProducts = new Set(['BTC-USD', 'ETH-USD', 'XRP-USD', 'SOL-USD', 'ADA-USD', 'DOGE-USD', 'LTC-USD']);
+
+function normalizzaQuota({ price, quotedAt, source, currency, kind }, now = Date.now()) {
+    price = Number(price);
+    quotedAt = Number(quotedAt);
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quotedAt) || quotedAt <= 0 || quotedAt > now + 5000) {
+        throw new Error('Prezzo o timestamp non valido');
+    }
+    const ageMs = Math.max(0, now - quotedAt);
+    const freshness = kind === 'spot' ? (ageMs <= 60000 ? 'fresh' : 'stale') : (ageMs <= 900000 ? 'indicative' : 'stale');
+    return { price, quotedAt, source, currency, kind, freshness, fetchedAt: now };
+}
+
+function quotaYahoo(json) {
+    const result = json?.chart?.result?.[0];
+    if (!result) throw new Error('Ticker non disponibile');
+    const meta = result.meta || {};
+    // Le candele giornaliere non sono quotazioni eseguibili.
+    return normalizzaQuota({ price: meta.regularMarketPrice, quotedAt: Number(meta.regularMarketTime) * 1000,
+        source: 'Yahoo Finance', currency: meta.currency || 'N/D', kind: 'indicative' });
+}
+
+function quotaCoinbase(json) {
+    return normalizzaQuota({ price: json?.price, quotedAt: Date.parse(json?.time), source: 'Coinbase Exchange',
+        currency: 'USD', kind: 'spot' });
+}
+
+async function caricaQuotaMercato(ticker) {
+    if (cryptoSpotProducts.has(ticker)) {
+        try {
+            const response = await fetch(`https://api.exchange.coinbase.com/products/${ticker}/ticker`, {
+                cache: 'no-store', signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) throw new Error('Coinbase HTTP ' + response.status);
+            const quote = quotaCoinbase(await response.json());
+            if (quote.freshness === 'fresh') return quote;
+        } catch (error) { console.warn('[Coinbase]', error.message); }
+    }
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`;
-    const resp = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '5d' }, url);
-    const json = await resp.json();
-    const result = json && json.chart && json.chart.result ? json.chart.result[0] : null;
-    if (!result) throw new Error("Ticker non trovato");
-    const marketPrice = Number(result.meta?.regularMarketPrice);
-    const marketTime = Number(result.meta?.regularMarketTime) * 1000;
-    const timestamps = result.timestamp || [];
-    if (Number.isFinite(marketPrice) && marketPrice > 0 && Number.isFinite(marketTime) && marketTime > 0) {
-        return { price: marketPrice, quotedAt: marketTime };
-    }
-    const closes = result.indicators?.quote?.[0]?.close || [];
-    let lastIndex = -1;
-    for (let index = closes.length - 1; index >= 0; index--) {
-        if (closes[index] != null && Number.isFinite(Number(closes[index])) && Number(closes[index]) > 0) {
-            lastIndex = index;
-            break;
-        }
-    }
-    if (lastIndex < 0) throw new Error("Nessun prezzo disponibile");
-    const lastClose = Number(closes[lastIndex]);
-    const quotedAt = Number(timestamps[lastIndex]) * 1000;
-    if (!Number.isFinite(lastClose) || lastClose <= 0) throw new Error("Prezzo non valido");
-    return { price: lastClose, quotedAt };
+    const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '5d' }, url);
+    return quotaYahoo(await response.json());
+}
+
+async function ottieniQuotaMercato(ticker) {
+    ticker = String(ticker).trim().toUpperCase();
+    if (!ticker || ticker.length > 40) throw new Error('Ticker non valido');
+    const cached = marketQuoteCache.get(ticker);
+    if (cached && Date.now() - cached.fetchedAt < 10000) return normalizzaQuota(cached);
+    if (marketQuotePending.has(ticker)) return marketQuotePending.get(ticker);
+    const pending = caricaQuotaMercato(ticker).then(quote => {
+        if (marketQuoteCache.size >= 200) marketQuoteCache.delete(marketQuoteCache.keys().next().value);
+        marketQuoteCache.set(ticker, quote);
+        return quote;
+    }).finally(() => marketQuotePending.delete(ticker));
+    marketQuotePending.set(ticker, pending);
+    return pending;
 }
 
 async function ottieniUltimoPrezzo(ticker) {
-    return (await ottieniQuotaMercato(ticker)).price;
+    const quote = await ottieniQuotaMercato(ticker);
+    if (quote.freshness === 'stale') throw new Error('Quotazione non recente');
+    return quote.price;
+}
+
+function quotaUtilizzabilePaper(quote, now = Date.now()) {
+    return quote.kind === 'spot' && quote.currency === 'USD' &&
+        quote.quotedAt <= now + 5000 && now - quote.quotedAt <= 60000;
 }
 
 let vwapRealtimeInterval = null;
@@ -978,6 +986,7 @@ async function fetchYahooChart(ticker, interval, range) {
     let erroreEdge;
     try {
         const response = await fetch(edgeUrl, {
+            signal: AbortSignal.timeout(7000),
             cache: 'no-store',
             headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
         });
@@ -989,7 +998,7 @@ async function fetchYahooChart(ticker, interval, range) {
 
     const directUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
     try {
-        const response = await fetch(directUrl, { mode: 'cors', cache: 'no-store' });
+        const response = await fetch(directUrl, { mode: 'cors', cache: 'no-store', signal: AbortSignal.timeout(7000) });
         if (!response.ok) throw new Error(`Yahoo Finance HTTP ${response.status}`);
         return await response.json();
     } catch (erroreDiretto) {
@@ -2728,15 +2737,22 @@ async function calcolaMarketRegime(quiet = false) {
             const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '10d' }, url);
             if (!response.ok) throw new Error(`${ticker}: HTTP ${response.status}`);
             const data = await response.json();
-            const closes = data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close
-                ?.filter(value => Number.isFinite(value) && value > 0);
-            if (!closes || closes.length < 2) throw new Error(`${ticker}: serie storica insufficiente`);
-            return [key, { current: closes.at(-1), previous: closes[Math.max(0, closes.length - 6)] }];
+            const result = data?.chart?.result?.[0];
+            const quote = quotaYahoo(data);
+            const observations = (result.timestamp || []).map((time, index) => ({
+                time: Number(time) * 1000, close: result.indicators?.quote?.[0]?.close?.[index]
+            })).filter(point => Number.isFinite(point.time) && point.time > 0 && point.time <= quote.quotedAt && Number.isFinite(point.close) && point.close > 0)
+                .sort((a, b) => a.time - b.time);
+            // Weekend incluso: oltre quattro giorni non è un contesto utilizzabile.
+            if (Date.now() - quote.quotedAt > 4 * 86400000 || observations.length < 6) throw new Error(`${ticker}: storico insufficiente o obsoleto`);
+            return [key, { current: quote.price, previous: observations.at(-6).close, quotedAt: quote.quotedAt, source: quote.source, freshness: quote.freshness }];
         }));
         const values = Object.fromEntries(results
             .filter(result => result.status === 'fulfilled')
             .map(result => result.value));
         const availableSources = Object.keys(values);
+        const observations = Object.fromEntries(availableSources.map(key => [key, { quotedAt: values[key].quotedAt, source: values[key].source, freshness: values[key].freshness }]));
+        const oldestObservation = Math.min(...availableSources.map(key => values[key].quotedAt));
         fontiDisponibili = availableSources.length;
         if (availableSources.length < 3) {
             const missing = strumenti.map(item => item.key).filter(key => !values[key]);
@@ -2783,7 +2799,7 @@ async function calcolaMarketRegime(quiet = false) {
             elTitolo.textContent = regime.label;
             elTitolo.style.color = regime.color;
         }
-        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Aggiornato alle ${updatedAt}.`;
+        if (elDesc) elDesc.textContent = `Stima descrittiva con ${availableSources.length}/5 fonti disponibili; le fonti mancanti sono escluse dal punteggio. Soglie: Risk off ≤40, neutrale 41–59, Risk on ≥60. Calcolato alle ${updatedAt}; dato più vecchio: ${new Date(oldestObservation).toLocaleString('it-IT')}.`;
         if (banner) banner.style.borderLeftColor = regime.color;
         const homeScore = document.getElementById('homeRegimeScore');
         const homeTitle = document.getElementById('homeRegimeTitle');
@@ -2793,7 +2809,7 @@ async function calcolaMarketRegime(quiet = false) {
             homeTitle.textContent = regime.label;
             homeTitle.style.color = regime.color;
         }
-        if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · aggiornato alle ${updatedAt}.`;
+        if (homeStatus) homeStatus.textContent = `Fonti ${availableSources.length}/5 · le fonti mancanti sono escluse · calcolato alle ${updatedAt}; dato più vecchio: ${new Date(oldestObservation).toLocaleString('it-IT')}.`;
         const marketBarSnapshot = {
             score,
             label: regime.label,
@@ -2817,6 +2833,7 @@ async function calcolaMarketRegime(quiet = false) {
             fetchedAt: Date.now(),
             changes: `S&P 500 ${sp500Change == null ? 'n/d' : changeLabel(sp500Change)}, DXY ${dxyChange == null ? 'n/d' : changeLabel(dxyChange)}, BTC ${btcChange == null ? 'n/d' : changeLabel(btcChange)}, US 10Y ${yieldChangeBps == null ? 'n/d' : `${yieldChangeBps.toFixed(0)} bp`}`,
             availableSources,
+            observations,
             assetChanges: [
                 { asset: 'S&P 500', change: sp500Change },
                 { asset: 'Bitcoin', change: btcChange }
@@ -3148,10 +3165,10 @@ async function eseguiOrdinePaper(direzione) {
         toast(`Ordine non eseguito: prezzo non disponibile per ${ticker}. ${error.message}`, 'error');
         return;
     }
-    const etaQuotaMs = Date.now() - quota.quotedAt;
+    
     aggiornaStatoQuotaPaper(quota, ticker);
-    if (!Number.isFinite(etaQuotaMs) || etaQuotaMs < 0 || etaQuotaMs > 24 * 60 * 60 * 1000) {
-        toast(`Ordine non eseguito: il prezzo di ${ticker} è scaduto. Aggiorna i dati prima di riprovare.`, 'error');
+    if (!quotaUtilizzabilePaper(quota)) {
+        toast(`Ordine non eseguito: il prezzo di ${ticker} non è una quotazione spot USD recente e verificabile.`, 'error');
         return;
     }
     const prezzoLive = quota.price;
@@ -3189,9 +3206,9 @@ async function chiudiPosizionePaper(id) {
     toast(`Recupero prezzo di mercato per chiudere ${posizione.ticker}...`, 'info');
     try {
         const quota = await ottieniQuotaMercato(posizione.ticker);
-        const etaQuotaMs = Date.now() - quota.quotedAt;
+        
         aggiornaStatoQuotaPaper(quota, posizione.ticker);
-        if (!Number.isFinite(etaQuotaMs) || etaQuotaMs < 0 || etaQuotaMs > 24 * 60 * 60 * 1000) {
+        if (!quotaUtilizzabilePaper(quota)) {
             throw new Error('Prezzo scaduto: aggiorna i dati prima di chiudere la posizione.');
         }
         const prezzoLive = quota.price;
@@ -3222,10 +3239,10 @@ function aggiornaStatoQuotaPaper(quota, ticker) {
     if (!status) return;
     const quotedAt = new Date(quota.quotedAt);
     status.textContent = Number.isFinite(quotedAt.getTime())
-        ? `Prezzo ${ticker}: $${quota.price.toLocaleString('en-US', { maximumFractionDigits: 4 })} · dato del ${quotedAt.toLocaleString('it-IT')}`
+        ? `Prezzo ${ticker}: $${quota.price.toLocaleString('en-US', { maximumFractionDigits: 4 })} · ${quota.source} · ${quota.freshness === 'fresh' ? 'spot recente' : quota.freshness === 'indicative' ? 'indicativo' : 'non recente'} · dato del ${quotedAt.toLocaleString('it-IT')}`
         : `Prezzo ${ticker} senza data di aggiornamento verificabile.`;
-    const ageMs = Date.now() - quotedAt.getTime();
-    status.classList.toggle('is-stale', !Number.isFinite(ageMs) || ageMs < 0 || ageMs > 24 * 60 * 60 * 1000);
+    
+    status.classList.toggle('is-stale', !quotaUtilizzabilePaper(quota));
 }
 
 function aggiornaTabellaPaperTrading() {
