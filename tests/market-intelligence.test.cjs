@@ -104,3 +104,14 @@ test('calendar outage retains only previously verified upcoming events', () => {
   assert.match(briefing, /CPI/);
   assert.doesNotMatch(briefing, /Outside window|Expired/);
 });
+test('briefing classifies intermarket direction only with recent observations', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const assets = [['SPX', 1], ['NDX', 2], ['DXY', -0.5]].map(([label, change]) =>
+    ({label, change, price:100, currency:'USD', source:'Yahoo Finance', quotedAt:now-1000}));
+  const briefing = buildMarketBriefing({assets,results:[]}, null, now);
+  assert.match(briefing, /coerente con lo scenario rialzista/);
+  assert.match(briefing, /Ribassista:/);
+  assert.match(briefing, /Neutrale:/);
+  assets[0].quotedAt = now - 3600000;
+  assert.match(buildMarketBriefing({assets,results:[]}, null, now), /Scenario corrente non classificabile/);
+});

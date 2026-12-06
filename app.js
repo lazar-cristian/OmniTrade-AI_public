@@ -3860,12 +3860,19 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
     lines.push('Chiusure Yahoo Finance per data della sede di negoziazione. Gli orari di chiusura possono differire.');
     lines.push('', 'SCENARI CONDIZIONALI');
     const quotes = new Map(comparable.map(asset => [asset.label, asset.change]));
-    if (['SPX', 'NDX', 'DXY'].every(label => quotes.has(label))) {
-        lines.push('Se SPX e NDX si muovono nella stessa direzione, verifica se DXY conferma o diverge prima di estendere la lettura ad altri mercati.');
-        if (quotes.get('SPX') * quotes.get('NDX') < 0) lines.push('SPX e NDX divergono nello snapshot: verifica se il movimento si estende oltre la tecnologia.');
+    const [spx, ndx, dxy] = ['SPX', 'NDX', 'DXY'].map(label => quotes.get(label));
+    if ([spx, ndx, dxy].every(Number.isFinite)) {
+        const aligned = (spx > 0 && ndx > 0 && dxy <= 0) ? 'rialzista'
+            : (spx < 0 && ndx < 0 && dxy >= 0) ? 'ribassista' : 'neutrale';
+        lines.push('Lo snapshot è coerente con lo scenario ' + aligned + ' secondo le condizioni sotto.');
     } else {
-        lines.push('Conferma intermarket non valutabile: servono variazioni recenti di SPX, NDX e DXY.');
+        lines.push('Scenario corrente non classificabile: servono variazioni indicative recenti di SPX, NDX e DXY.');
     }
+    lines.push(
+        'Rialzista: SPX e NDX sopra la chiusura precedente, con DXY stabile o in calo. La conferma sui due indici viene meno se uno torna alla chiusura precedente o se DXY sale. NDX e Nvidia aiutano a distinguere la partecipazione della tecnologia.',
+        'Ribassista: SPX e NDX sotto la chiusura precedente, con DXY stabile o in rialzo. La conferma viene meno se uno dei due indici recupera la chiusura precedente o se DXY scende. Il movimento di EURUSD può confermare o divergere dal segnale del dollaro.',
+        'Neutrale: indici o dollaro divergenti. Lo scenario decade quando indici e dollaro soddisfano insieme uno dei due criteri direzionali. Oro, rame e WTI possono seguire catalizzatori propri.'
+    );
     if (upcoming.length) lines.push('Dopo il prossimo evento in elenco, confronta le quotazioni prima e dopo il rilascio. Una variazione concomitante non stabilisce la causa.');
     return lines.join('\n');
 }
