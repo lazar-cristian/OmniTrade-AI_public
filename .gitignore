@@ -12,3 +12,6 @@ venv/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Supabase CLI: metadati locali di collegamento e ambiente
+supabase/.temp/
