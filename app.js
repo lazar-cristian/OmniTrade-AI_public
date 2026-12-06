@@ -1007,6 +1007,17 @@ async function fetchYahooChart(ticker, interval, range) {
     }
 }
 
+function normalizzaCandeleStoriche(timestamps, quote, now=Date.now()) {
+    const byTime=new Map();
+    let discarded=0;
+    for(let i=0;i<timestamps.length;i++){
+        const time=timestamps[i],open=quote.open?.[i],high=quote.high?.[i],low=quote.low?.[i],close=quote.close?.[i],volume=quote.volume?.[i];
+        if(!Number.isInteger(time)||time<=0||time*1000>now||![open,high,low,close].every(v=>Number.isFinite(v)&&v>0)||high<Math.max(open,close,low)||low>Math.min(open,close)||!(volume==null||Number.isFinite(volume)&&volume>=0)||byTime.has(time)){discarded++;continue;}
+        byTime.set(time,{time,open,high,low,close,volume:volume??0});
+    }
+    return {candles:[...byTime.values()].sort((a,b)=>a.time-b.time),discarded};
+}
+
 async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
     const intervalliSupportati = new Set(['1m', '2m', '5m', '15m', '30m', '60m', '1h', '90m', '1d', '5d', '1wk', '1mo', '3mo']);
     if (!intervalliSupportati.has(tf)) {
@@ -1025,21 +1036,7 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
     const quote = result.indicators?.quote?.[0];
     if (!quote || !Array.isArray(result.timestamp)) throw new Error('La fonte non ha restituito candele OHLCV valide.');
     const timezone = result.meta?.exchangeTimezoneName || 'UTC';
-    const candles = [];
-    for (let i = 0; i < result.timestamp.length; i++) {
-        const close = quote.close?.[i];
-        const high = quote.high?.[i];
-        const low = quote.low?.[i];
-        if (![close, high, low].every(value => value != null && Number.isFinite(Number(value)))) continue;
-        candles.push({
-            time: Number(result.timestamp[i]),
-            open: quote.open?.[i] != null && Number.isFinite(Number(quote.open[i])) ? Number(quote.open[i]) : Number(close),
-            high: Number(high),
-            low: Number(low),
-            close: Number(close),
-            volume: quote.volume?.[i] != null && Number.isFinite(Number(quote.volume[i])) ? Math.max(0, Number(quote.volume[i])) : 0
-        });
-    }
+    const { candles, discarded } = normalizzaCandeleStoriche(result.timestamp, quote);
     if (!candles.length) throw new Error('Yahoo Finance non ha restituito candele valide per questo ticker e timeframe.');
 
     const ritardoDichiarato = result.meta?.exchangeDataDelayedBy;
@@ -1049,6 +1046,7 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
         candles: aggiungiVWAPDiSessione(candles, timezone, tf),
         meta: {
             timezone,
+            discarded,
             currency: result.meta?.currency || '',
             exchange: result.meta?.exchangeName || result.meta?.fullExchangeName || '',
             delaySeconds: ritardoDichiarato != null && Number.isFinite(Number(ritardoDichiarato))
@@ -1284,79 +1282,96 @@ function candelaNellaSessione(timestamp, sessione, sessionePersonalizzata) {
     }
 }
 
-function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata }) {
-    if (!(soglia > 0) || !(rr > 0)) throw new Error('Soglia e Risk/Reward devono essere maggiori di zero.');
-    if (sessione === 'CUSTOM') {
-        const start = minutiDaOrario(sessionePersonalizzata?.start);
-        const end = minutiDaOrario(sessionePersonalizzata?.end);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start === end) {
-            throw new Error('Imposta una sessione personalizzata valida con orario di inizio e fine differenti.');
-        }
+function validateBuilderStrategy(strategy){
+    if(!strategy||!Array.isArray(strategy.regole_if)||!strategy.regole_if.length||strategy.regole_if.length>20)throw Error('Inserisci da 1 a 20 condizioni.');
+    const g=strategy.gestione_then;
+    if(!g||!['contrarian','trend'].includes(g.direzione)||!['VWAP','RR_2','RR_3'].includes(g.take_profit)||!['1R','SWING'].includes(g.stop_loss))throw Error('Gestione strategia non valida.');
+    if(g.direzione==='trend'&&g.take_profit==='VWAP')throw Error('Trend following richiede target R/R: il VWAP può essere dalla parte opposta.');
+    for(const r of strategy.regole_if){
+        if(!['VWAP_DEV','VOLUME_TICK','LIQUIDITY_SWEEP'].includes(r.indicatore)||!['GREATER','LESS','CROSSES'].includes(r.operatore)||!Number.isFinite(r.valore)||r.valore<0||!['ALL','TOKYO','LONDON','NEW_YORK','LONDON_NY_OVERLAP'].includes(r.sessione))throw Error('Condizione non supportata o soglia non valida.');
     }
-    if (!candles.some(candle => candle.volume > 0 && Number.isFinite(candle.vwap))) {
-        throw new Error('La fonte non fornisce volumi validi per calcolare VWAP e backtest.');
+}
+function builderSignals(candles){
+    return candles.map((c,i)=>{
+        const prior=candles.slice(Math.max(0,i-20),i);
+        const swing=prior.slice(-10);
+        const hi=swing.length===10?Math.max(...swing.map(x=>x.high)):null;
+        const lo=swing.length===10?Math.min(...swing.map(x=>x.low)):null;
+        const avg=prior.length===20&&prior.every(x=>x.volume>0)?prior.reduce((sum,x)=>sum+x.volume,0)/20:null;
+        const dev=Number.isFinite(c.vwap)&&c.vwap>0?(c.close/c.vwap-1)*100:null;
+        const sweep=hi===null?null:Math.max(c.high>hi&&c.close<hi?(c.high/hi-1)*100:0,c.low<lo&&c.close>lo?(1-c.low/lo)*100:0);
+        return {VWAP_DEV:dev===null?null:Math.abs(dev),VOLUME_TICK:avg&&c.volume>0?c.volume/avg:null,LIQUIDITY_SWEEP:sweep,dev,hi,lo};
+    });
+}
+function matchesBuilderRule(rule,current,previous){
+    const v=current?.[rule.indicatore],p=previous?.[rule.indicatore];
+    if(!Number.isFinite(v))return false;
+    if(rule.operatore==='GREATER')return v>rule.valore;
+    if(rule.operatore==='LESS')return v<rule.valore;
+    return Number.isFinite(p)&&((p<=rule.valore&&v>rule.valore)||(p>=rule.valore&&v<rule.valore));
+}
+function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessionePersonalizzata, strategy=null }) {
+    if (!Number.isFinite(soglia)||!(soglia>0)||!Number.isFinite(rr)||!(rr>0)||!Number.isFinite(commissione)||commissione<0||commissione>10) throw new Error('Soglia, R/R e commissioni non validi.');
+    if(strategy)validateBuilderStrategy(strategy);
+    if(sessione==='CUSTOM'){
+        const start=minutiDaOrario(sessionePersonalizzata?.start),end=minutiDaOrario(sessionePersonalizzata?.end);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||start===end)throw new Error('Sessione personalizzata non valida.');
     }
-
-    const trades = [];
-    let posizione = null;
-    const chiudiPosizione = (candela, prezzoUscita, motivo) => {
-        const rendimentoLordoR = posizione.direzione * (prezzoUscita - posizione.ingresso) / posizione.rischioPrezzo;
-        const costoR = (commissione / 100) * (posizione.ingresso + prezzoUscita) / posizione.rischioPrezzo;
-        trades.push({
-            entryTime: posizione.entryTime,
-            exitTime: candela.time,
-            netR: rendimentoLordoR - costoR,
-            reason: motivo
-        });
-        posizione = null;
+    if(!candles.some(c=>c.volume>0&&Number.isFinite(c.vwap)))throw new Error('Volumi validi non disponibili.');
+    const signals=strategy?builderSignals(candles):null;
+    const trades=[];
+    let posizione=null,pending=null;
+    const inSession=c=>candelaNellaSessione(c.time,sessione,sessionePersonalizzata);
+    const chiudiPosizione=(c,exit,reason)=>{
+        const p=posizione;
+        const netR=(p.direzione*(exit-p.ingresso)-(commissione/100)*(p.ingresso+exit))/p.rischioPrezzo;
+        trades.push({entryTime:p.entryTime,exitTime:c.time,entry:p.ingresso,exit,direction:p.direzione,stop:p.stop,target:p.target,netR,reason});
+        posizione=null;
     };
-
-    for (let i = 0; i < candles.length; i++) {
-        const candela = candles[i];
-        const dentroSessione = candelaNellaSessione(candela.time, sessione, sessionePersonalizzata);
-        if (posizione && (candela.session !== posizione.session || (sessione !== 'ALL' && !dentroSessione))) {
-            chiudiPosizione(candles[i - 1], candles[i - 1].close, 'fine sessione');
+    for(let i=0;i<candles.length;i++){
+        const c=candles[i],inside=inSession(c);
+        if(posizione&&(c.session!==posizione.session||!inside||(strategy&&!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione))))){
+            // Non assumere di poter conoscere l'ultima candela prima di un gap.
+            chiudiPosizione(c,c.open,'uscita alla prima apertura fuori sessione');
         }
-
-        if (posizione) {
-            const stopToccato = posizione.direzione === 1
-                ? candela.low <= posizione.stop : candela.high >= posizione.stop;
-            const targetToccato = posizione.direzione === 1
-                ? candela.high >= posizione.target : candela.low <= posizione.target;
-            if (stopToccato) {
-                const prezzoStop = posizione.direzione === 1
-                    ? Math.min(candela.open, posizione.stop) : Math.max(candela.open, posizione.stop);
-                chiudiPosizione(candela, prezzoStop, targetToccato ? 'stop conservativo (stop e target nella stessa candela)' : 'stop');
-            } else if (targetToccato) {
-                const prezzoTarget = posizione.direzione === 1
-                    ? Math.max(candela.open, posizione.target) : Math.min(candela.open, posizione.target);
-                chiudiPosizione(candela, prezzoTarget, 'target VWAP');
+        if(pending){
+            const p=pending;pending=null;
+            if(!posizione&&inside&&c.session===p.session&&(!strategy||strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)))){
+                const entry=c.open;
+                let risk,target,stop;
+                const g=strategy?.gestione_then;
+                if(g?.stop_loss==='SWING'){
+                    stop=p.direzione===1?p.lo:p.hi;
+                    risk=p.direzione*(entry-stop);
+                }else if(!g||g.take_profit==='VWAP'){
+                    risk=p.direzione*(p.vwap-entry)/(g?2:rr);
+                }else risk=p.range;
+                if(Number.isFinite(risk)&&risk>0){
+                    stop=entry-p.direzione*risk;
+                    target=(!g||g.take_profit==='VWAP')?p.vwap:entry+p.direzione*risk*(g.take_profit==='RR_3'?3:2);
+                    if(stop>0&&target>0&&p.direzione*(target-entry)>0)posizione={direzione:p.direzione,ingresso:entry,target,stop,rischioPrezzo:risk,entryTime:c.time,session:c.session};
+                }
             }
+        }
+        if(posizione){
+            const p=posizione;
+            const stop=p.direzione===1?c.low<=p.stop:c.high>=p.stop;
+            const target=p.direzione===1?c.high>=p.target:c.low<=p.target;
+            if(stop)chiudiPosizione(c,p.direzione===1?Math.min(c.open,p.stop):Math.max(c.open,p.stop),target?'stop conservativo (entrambi toccati)':'stop');
+            else if(target)chiudiPosizione(c,p.target,'target');
             continue;
         }
-
-        if (i === candles.length - 1 || candela.vwap == null || candela.volume <= 0 || !dentroSessione) continue;
-        const deviazione = ((candela.close - candela.vwap) / candela.vwap) * 100;
-        const direzione = deviazione <= -soglia ? 1 : (deviazione >= soglia ? -1 : 0);
-        if (!direzione) continue;
-
-        const rischioPrezzo = Math.abs(candela.close - candela.vwap) / rr;
-        if (!Number.isFinite(rischioPrezzo) || rischioPrezzo <= 0) continue;
-        posizione = {
-            direzione,
-            ingresso: candela.close,
-            target: candela.vwap,
-            rischioPrezzo,
-            stop: candela.close - direzione * rischioPrezzo,
-            entryTime: candela.time,
-            session: candela.session
-        };
+        if(i===candles.length-1||!inside||!Number.isFinite(c.vwap)||c.volume<=0)continue;
+        const dev=(c.close/c.vwap-1)*100;
+        let dir=0;
+        const sig=signals?.[i];
+        if(strategy){
+            if(!strategy.regole_if.every(r=>candelaNellaSessione(c.time,r.sessione)&&matchesBuilderRule(r,sig,signals[i-1])))continue;
+            dir=strategy.gestione_then.direzione==='trend'?(sig.hi!==null&&c.close>sig.hi?1:sig.lo!==null&&c.close<sig.lo?-1:0):dev<0?1:dev>0?-1:0;
+        }else dir=dev<=-soglia?1:dev>=soglia?-1:0;
+        if(dir)pending={direzione:dir,vwap:c.vwap,session:c.session,range:c.high-c.low,hi:sig?.hi,lo:sig?.lo};
     }
-
-    if (posizione && candles.length) {
-        const ultima = candles[candles.length - 1];
-        chiudiPosizione(ultima, ultima.close, 'fine storico');
-    }
+    if(posizione&&candles.length){const last=candles.at(-1);chiudiPosizione(last,last.close,'fine storico');}
 
     let equityR = 0;
     let piccoR = 0;
@@ -1468,7 +1483,10 @@ function renderGraficiBacktest(series, backtest) {
     }]);
 }
 
-async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
+async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
+    const parameters = leggiParametri();
+    if(strategy) parameters.sessione='ALL';
+    if (!['1m','2m','5m','15m','30m','60m','1h','90m'].includes(tf)) { document.getElementById('outputConsole').textContent='Backtest VWAP disponibile solo su timeframe intraday: una candela giornaliera non rappresenta il VWAP di sessione.'; return; }
     const consoleBox = document.getElementById('outputConsole');
     consoleBox.innerHTML = `<p class="placeholder-text">Recupero candele storiche reali per ${escapeHtml(ticker)}...</p>`;
     let series;
@@ -1480,7 +1498,6 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         return;
     }
 
-    const parameters = leggiParametri();
     const { sessione, commissione } = parameters;
     if (!Number.isFinite(parameters.rischioPerTrade) || parameters.rischioPerTrade < 0.1 || parameters.rischioPerTrade > 10) {
         consoleBox.innerHTML = '<div class="report-item danger">Il rischio simulato per trade deve essere compreso tra 0,1% e 10%.</div>';
@@ -1497,7 +1514,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         return;
     }
     try {
-        backtest = calcolaBacktestVWAP(candeleBacktest, { ...parameters, soglia, rr });
+        backtest = calcolaBacktestVWAP(candeleBacktest, { ...parameters, soglia, rr, strategy });
     } catch (error) {
         consoleBox.innerHTML = `<div class="report-item danger">Backtest non eseguito: ${escapeHtml(error.message)}</div>`;
         return;
@@ -1511,7 +1528,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     const metriche = calcolaMetricheBacktest(backtest.trades, backtest.maxDrawdownR);
     const rischioRovina = stimaRiskOfRuin(backtest.trades, parameters.rischioPerTrade, parameters.orizzonteMonteCarlo);
     const intraday = ['1m', '2m', '5m', '15m', '30m', '60m', '1h', '90m'].includes(tf);
-    const sessionLabel = {
+    const sessionLabel = strategy ? 'Filtri AND definiti nel Builder' : {
         ALL: 'Tutte le sessioni',
         TOKYO: 'Tokyo 09:00–15:30 (Asia/Tokyo)',
         LONDON: 'Londra 08:00–16:30 (Europe/London)',
@@ -1521,8 +1538,8 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     }[sessione] || 'Tutte le sessioni';
     const first = candeleBacktest[0];
     const last = candeleBacktest[candeleBacktest.length - 1];
-    const sourceInfo = `${candeleBacktest.length} candele complete · ${formattaOraMercato(first.time, series.meta.timezone)} - ${formattaOraMercato(last.time, series.meta.timezone)}`;
-    const sessions = intraday ? analizzaSessioniBacktest(candeleBacktest, parameters) : [];
+    const sourceInfo = `${candeleBacktest.length} candele considerate chiuse · ${formattaOraMercato(first.time, series.meta.timezone)} - ${formattaOraMercato(last.time, series.meta.timezone)}`;
+    const sessions = intraday && !strategy ? analizzaSessioniBacktest(candeleBacktest, parameters) : [];
     const sessioniConTrade = sessions.filter(item => item.trades.length >= 3).sort((a, b) => b.expectancyR - a.expectancyR);
     const hourly = intraday ? analizzaOreBacktest(backtest.trades, series.meta.timezone).filter(item => item.count >= 2) : [];
     const numberOrDash = (value, decimals = 2) => Number.isFinite(value) ? value.toFixed(decimals) : 'N/D';
@@ -1533,7 +1550,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
         </tbody></table></div>
         <p class="placeholder-text">${sessioniConTrade.length >= 2
             ? `Migliore nel campione: ${escapeHtml(sessioniConTrade[0].label)} · peggiore: ${escapeHtml(sessioniConTrade[sessioniConTrade.length - 1].label)} (ordinamento per expectancy; almeno 3 trade per sessione).`
-            : 'Confronto sessioni non conclusivo: servono almeno 3 trade in due o più sessioni.'}</p>` : '<p class="placeholder-text">Confronto sessioni e orari disponibile solo con timeframe intraday.</p>';
+            : 'Confronto sessioni non conclusivo: servono almeno 3 trade in due o più sessioni.'}</p>` : '<p class="placeholder-text">Confronto sessioni indipendente non disponibile per questa configurazione.</p>';
     const hourSummary = hourly.length >= 2
         ? `<p class="placeholder-text">Ore migliori: ${hourly.slice(0, 3).map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}<br>Ore peggiori: ${hourly.slice(-3).reverse().map(item => `${item.hour}:00 (${item.expectancy >= 0 ? '+' : ''}${item.expectancy.toFixed(2)}R, ${item.count} trade)`).join(' · ')}. Fuso: ${escapeHtml(series.meta.timezone)}; minimo 2 trade per ora.</p>`
         : '<p class="placeholder-text">Campione insufficiente per confrontare le ore (servono almeno due trade per ora).</p>';
@@ -1541,9 +1558,9 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
     aggiornaStepperStrategie('results');
     consoleBox.innerHTML = `
         <div class="report-section">
-            <div class="report-title">Backtest VWAP su candele storiche</div>
+            <div class="report-title">${strategy ? 'Backtest Strategy Builder: '+escapeHtml(strategy.nome) : 'Backtest VWAP su candele storiche'}</div>
             <div class="report-item" style="border-left-color:${UI_COLORS.accent};">
-                Fonte: Yahoo Finance · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi: ${commissione}% per lato.
+                Fonte: Yahoo Finance · ${series.meta.discarded || 0} candele scartate · ${escapeHtml(sourceInfo)} · sessione: ${escapeHtml(sessionLabel)} · costi: ${commissione}% per lato.
             </div>
             ${tradeCount ? `
                 <div class="dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0;">
@@ -1562,7 +1579,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr) {
             ${sessionTable}
             ${hourSummary}
             <div class="report-item">
-                Simulazione: ultima candela esclusa perché potenzialmente incompleta; VWAP stimato con HLC3 e volume per candela; ingresso alla chiusura del segnale, target al VWAP congelato all'ingresso, stop dimensionato sul rapporto R/R. Se stop e target sono toccati nella stessa candela, viene conteggiato prima lo stop. Le commissioni sono applicate a entrata e uscita.
+                ${strategy ? 'Regole AND: VWAP = deviazione assoluta %, volume = rapporto rispetto alle 20 candele precedenti, sweep = escursione % oltre il massimo/minimo delle 10 precedenti con rientro in chiusura (proxy OHLC, non order flow). Trend = chiusura oltre estremi delle 10 precedenti. Stop SWING = estremo precedente; stop 1R con target fisso = range della candela segnale; target VWAP usa R/R 2 se stop 1R. ' : ''}Simulazione: ultima candela esclusa perché potenzialmente incompleta; VWAP stimato con HLC3 e volume per candela; ingresso all’apertura della candela successiva al segnale; target e stop definiti dalla strategia. Per VWAP standard il target è il VWAP del segnale e lo stop deriva dal R/R. Se stop e target sono toccati nella stessa candela, viene conteggiato prima lo stop. Le commissioni sono applicate a entrata e uscita.
             </div>
             <div class="report-item warning">
                 Dati Yahoo Finance con ritardo e copertura variabili; slippage reale, spread, liquidità, esecuzione e survivorship bias non sono modellati. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
@@ -2247,15 +2264,17 @@ function aggiungiCondizioneVisuale() {
     div.innerHTML = `
         <span style="font-weight:600; color:var(--accent); font-size:12px;">AND (Filtro):</span>
         <select class="rule-indicator" aria-label="Indicatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
-            <option value="VOLUME_TICK" selected>Picco Volume Tick</option>
-            <option value="VWAP_DEV">Deviazione VWAP (%)</option>
-            <option value="LIQUIDITY_SWEEP">Sweep Minimi/Massimi</option>
+            <option value="VOLUME_TICK" selected>Volume candela / media 20</option>
+            <option value="VWAP_DEV">Deviazione VWAP assoluta (%)</option>
+            <option value="LIQUIDITY_SWEEP">Sweep OHLC (10 candele, %)</option>
         </select>
         <select class="rule-operator" aria-label="Operatore della condizione" style="width:auto; padding:8px 10px; font-size:14px;">
             <option value="GREATER" selected>&gt; Maggiore di</option>
             <option value="LESS">&lt; Minore di</option>
+            <option value="CROSSES">Incrocia soglia</option>
         </select>
         <input type="number" class="rule-value" aria-label="Valore soglia della condizione" value="2.0" step="0.1" style="width:90px; padding:8px 10px; font-size:14px;">
+        <select class="rule-session" aria-label="Sessione"><option value="ALL">Tutte</option><option value="TOKYO">Tokyo</option><option value="LONDON">Londra</option><option value="NEW_YORK">New York</option><option value="LONDON_NY_OVERLAP">Overlap</option></select>
         <button class="btn-sec" style="padding:6px 10px; font-size:14px; color:var(--down); border-color:var(--line-strong);" onclick="this.parentElement.remove()">${window.omniTradeIcon('x', 16)} Rimuovi</button>
     `;
     container.appendChild(div);
@@ -2523,37 +2542,15 @@ async function salvaOAggiornaStrategia() {
     }
 }
 
-function testaStrategiaVisuale() {
-    const strat = raccogliStrategiaCorrente();
-    
-    // Trova la soglia di deviazione o default 1.5%
-    let soglia = 1.5;
-    let sessione = 'ALL';
-    if (strat.regole_if.length > 0) {
-        soglia = strat.regole_if[0].valore || 1.5;
-        sessione = strat.regole_if[0].sessione || 'ALL';
-    }
-    const rr = strat.gestione_then.take_profit === 'RR_3' ? 3.0 : 2.0;
-
-    // Compila nella dashboard e avvia
-    const elTicker = document.getElementById('ticker');
-    const elTf = document.getElementById('timeframe');
-    const elSoglia = document.getElementById('soglia');
-    const elRr = document.getElementById('rr');
-    const elSession = document.getElementById('sessionFilter');
-
-    if (elTicker) elTicker.value = strat.asset;
-    if (elTf) elTf.value = strat.timeframe;
-    if (elSoglia) elSoglia.value = soglia;
-    if (elRr) elRr.value = rr;
-    if (elSession) elSession.value = sessione;
-
-    const menuDashboard = document.querySelector('.menu-item[onclick*="dashboard"]');
-    switchView('dashboard', menuDashboard);
-    toast(`Esecuzione backtest della strategia "${strat.nome}"...`, 'info');
-    setTimeout(() => {
-        lanciaAzione('backtest');
-    }, 250);
+async function testaStrategiaVisuale() {
+    const strategy=raccogliStrategiaCorrente();
+    try{validateBuilderStrategy(strategy);}catch(error){toast(error.message,'error');return;}
+    document.getElementById('ticker').value=strategy.asset;
+    document.getElementById('timeframeCustom').value=strategy.timeframe;
+    document.getElementById('sessionFilter').value='ALL';
+    const menuDashboard=document.querySelector('.menu-item[onclick*="dashboard"]');
+    switchView('dashboard',menuDashboard);
+    await eseguiBacktestDaDati(strategy.asset,strategy.timeframe,1,2,strategy);
 }
 
 async function generaStrategiaConAI() {
