@@ -3389,6 +3389,7 @@ async function preparaContestoCopilot() {
             }
         })());
     }
+    tasks.push(loadMarketIntelligence().catch(()=>null));
     await Promise.allSettled(tasks);
     return costruisciContestoCopilot();
 }
@@ -3417,15 +3418,15 @@ function costruisciContestoCopilot() {
         getValue('thenDirezione')
     ].filter(Boolean).join(' · ');
     const portfolio = window.omnitradePortfolioSnapshot || null;
-    const regime = window.omnitradeRegimeSnapshot || null;
+    const regime = window.omnitradeRegimeContextError ? null : window.omnitradeRegimeSnapshot || null;
     const flow = window.omnitradeFlowSnapshot || null;
     const journal = window.omnitradeJournalSnapshot || null;
     const sessionFilter = getValue('sessionFilter');
     const timeframe = getValue('timeframeCustom') || getValue('timeframe');
     const orderBook = window.omnitradeOrderBookSnapshot || null;
-    const calendarText = getText('homeMacroCalendar');
     const macroEvents = window.omnitradeMacroEventsSnapshot?.events || [];
     const context = [
+        intelligenceCache ? buildMarketBriefing(intelligenceCache, window.omnitradeRegimeContextError ? null : regime) : 'Intelligence pubblica non disponibile.',
         `Pagina: ${viewTitles[activeView?.id?.replace('view-', '')] || 'OmniTrade AI'}`,
         asset ? `Asset selezionato: ${asset}` : '',
         strategy ? `Strategia corrente: ${strategy}` : '',
@@ -3434,11 +3435,8 @@ function costruisciContestoCopilot() {
         getText('outputConsole') ? `Risultati/analisi backtest visibili: ${getText('outputConsole').slice(0, 1800)}` : '',
         portfolio ? `Portfolio: saldo ${portfolio.balance}; P&L realizzato ${portfolio.pnl}; win rate ${portfolio.winRate}; profit factor ${portfolio.profitFactor}; max drawdown realizzato ${portfolio.drawdown}.` : '',
         window.omnitradePortfolioContextError ? `Portfolio non disponibile: ${window.omnitradePortfolioContextError}` : '',
-        regime ? `Market Regime: ${regime.label}, score ${regime.score}/100, aggiornato ${regime.updatedAt}; variazioni osservate: ${regime.changes}; variazioni dei soli proxy tracciati: ${regime.assetChanges.map(item => `${item.asset} ${item.change >= 0 ? '+' : ''}${item.change.toFixed(2)}%`).join(', ')}.` : 'Market Regime: non disponibile.',
+        regime ? `Market Regime: ${regime.label}, score ${regime.score}/100, aggiornato ${regime.updatedAt}; variazioni osservate: ${regime.changes}; variazioni dei soli proxy tracciati: ${regime.assetChanges.map(item => `${item.asset} ${item.change >= 0 ? '+' : ''}${Number.isFinite(item.change) ? item.change.toFixed(2)+'%' : 'N/D'}`).join(', ')}.` : 'Market Regime: non disponibile.',
         window.omnitradeRegimeContextError ? `Errore Market Regime: ${window.omnitradeRegimeContextError}` : '',
-        calendarText && !/caricamento|loading/i.test(calendarText)
-            ? `Calendario macro visibile: ${calendarText.slice(0, 1000)}`
-            : 'Calendario macro: widget TradingView incorporato; eventi non disponibili per estrazione automatica.',
         macroEvents.length
             ? `Promemoria macro manuali ancora in programma oggi (non verificati automaticamente): ${JSON.stringify(macroEvents.map(event => ({ title: event.title, currency: event.currency, impact: event.impact, localTime: new Date(event.event_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) })))}.`
             : 'Promemoria macro manuali di oggi: nessuno disponibile o nessun evento futuro inserito.',
@@ -3507,32 +3505,154 @@ document.addEventListener('keydown', event => {
     }
 });
 
+// MARKET INTELLIGENCE: fonti esterne trattate esclusivamente come dati.
+const briefingWatchlist = [
+    ['SPX','^GSPC'], ['NDX','^NDX'], ['DJI','^DJI'], ['BTCUSD','BTC-USD'],
+    ['XRPUSD','XRP-USD'], ['XAUUSD (future proxy)','GC=F'], ['DXY','DX-Y.NYB'],
+    ['EURUSD','EURUSD=X'], ['WTI (future proxy)','CL=F'], ['Rame (future proxy)','HG=F']
+];
+const briefingTime = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'});
+function parseBlsCalendar(raw, now = Date.now()) {
+    if (!/^BEGIN:VCALENDAR/m.test(raw)) throw new Error('Calendario BLS non valido');
+    const events = [];
+    const chunks = raw.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT').slice(1);
+    if (!chunks.length) throw new Error('Calendario senza eventi leggibili');
+    for (const chunk of chunks) {
+        const title = chunk.match(/^SUMMARY(?:;[^:\r\n]*)?:(.+)$/m)?.[1]?.trim().replace(/\\([,;])/g,'$1');
+        const date = chunk.match(/^DTSTART([^:\r\n]*):(\d{8}T\d{6}Z?)\s*$/m);
+        if (!title || !date || /^STATUS:CANCELLED/m.test(chunk)) continue;
+        const v = date[2];
+        const target = Date.UTC(+v.slice(0,4), +v.slice(4,6)-1, +v.slice(6,8), +v.slice(9,11), +v.slice(11,13), +v.slice(13,15));
+        let time = target;
+        if (!v.endsWith('Z')) {
+            // BLS pubblica gli orari in Eastern Time. Gestione DST via Intl.
+            if (date[1] && !/TZID=(?:America\/New_York|US\/Eastern|Eastern Standard Time)/i.test(date[1])) continue;
+            const formatter = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'});
+            for (let i=0;i<2;i++) {
+                const p = Object.fromEntries(formatter.formatToParts(new Date(time)).map(x=>[x.type,x.value]));
+                const local = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
+                time += target-local;
+            }
+        }
+        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source:'BLS'});
+    }
+    return events.sort((a,b)=>a.time-b.time).slice(0,15);
+}
+function parseOfficialNews(raw, source, now = Date.now()) {
+    const doc = new DOMParser().parseFromString(raw,'application/xml');
+    if (doc.querySelector('parsererror') || !doc.querySelector('rss, feed, RDF')) throw new Error('Feed non valido');
+    return [...doc.querySelectorAll('item, entry')].map(item => {
+        const title = item.querySelector('title')?.textContent?.trim();
+        const time = Date.parse(item.querySelector('pubDate, published, updated, date')?.textContent || '');
+        return { title: title?.slice(0,220), time, source };
+    }).filter(item=>item.title && Number.isFinite(item.time) && item.time<=now && item.time>=now-72*3600000)
+        .sort((a,b)=>b.time-a.time).slice(0,5);
+}
+function briefingMarketObservation(json, label, now = Date.now()) {
+    const result = json?.chart?.result?.[0];
+    const quote = quotaYahoo(json);
+    const zone = result.meta.exchangeTimezoneName || 'UTC';
+    const day = value => new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(value);
+    const lastDay = day(quote.quotedAt);
+    const previous = (result.timestamp || []).map((time,i)=>({time:time*1000,close:result.indicators?.quote?.[0]?.close?.[i]}))
+        .filter(x=>Number.isFinite(x.time)&& x.time>0 && x.time<quote.quotedAt && day(x.time)!==lastDay && Number.isFinite(x.close)&&x.close>0)
+        .sort((a,b)=>b.time-a.time)[0];
+    return { label, ...quote, change:previous && now-quote.quotedAt<=4*86400000 ? (quote.price/previous.close-1)*100:null };
+}
+let intelligenceCache = null;
+let briefingInterpretationCache = null;
+let intelligencePending = null;
+async function loadMarketIntelligence(force = false) {
+    if (!force && intelligenceCache && Date.now()-intelligenceCache.fetchedAt<300000) return intelligenceCache;
+    if (intelligencePending) return intelligencePending;
+    intelligencePending = (async()=>{
+        const feeds = [
+            ['BLS','bls-calendar',parseBlsCalendar],
+            ['Federal Reserve','fed-news',raw=>parseOfficialNews(raw,'Federal Reserve')],
+            ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')]
+        ];
+        const official = Promise.all(feeds.map(async ([source,type,parse])=>{
+            try {
+                const resp = await fetchConFallback(type,{},'');
+                return {source, ok:true, items:parse(await resp.text())};
+            } catch (_) { return {source,ok:false,items:[]}; }
+        }));
+        const assets = [];
+        for(let i=0;i<briefingWatchlist.length;i+=5) {
+            assets.push(...await Promise.all(briefingWatchlist.slice(i,i+5).map(async ([label,ticker])=>{
+                try {
+                    const data = await fetchYahooChart(ticker,'1d','5d');
+                    return briefingMarketObservation(data,label);
+                } catch (_) {return {label, unavailable:true};}
+            })));
+        }
+        const results = await official;
+        intelligenceCache = {fetchedAt:Date.now(), assets, results};
+        return intelligenceCache;
+    })().finally(()=>{intelligencePending=null;});
+    return intelligencePending;
+}
+function buildMarketBriefing(snapshot, regime, now = Date.now()) {
+    const lines = ['BRIEFING MERCATI — '+briefingTime(now),'','MARKET REGIME'];
+    lines.push(regime ? regime.label+' — '+regime.score+'/100. '+regime.changes+' (variazioni su circa 5 sedute; fonti indicative).' : 'Non disponibile: fonti insufficienti.');
+    if(regime?.observations) lines.push('Osservazioni regime: '+Object.entries(regime.observations).map(([key,v])=>key+' '+briefingTime(v.quotedAt)).join('; '));
+    lines.push('', 'WATCHLIST — VARIAZIONE DALLA SEDUTA PRECEDENTE');
+    for(const asset of snapshot.assets) {
+        if(asset.unavailable) { lines.push(asset.label+': dato non disponibile'); continue; }
+        const change = asset.change == null ? 'variazione N/D' : (asset.change>=0?'+':'')+asset.change.toFixed(2)+'%';
+        lines.push(asset.label+': '+asset.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' '+asset.currency+' | '+change+' | '+asset.source+' (indicativo) | '+briefingTime(asset.quotedAt)+(now-asset.quotedAt>900000?' | non recente':''));
+    }
+    lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
+    const calendar = snapshot.results.find(x=>x.source==='BLS');
+    if(!calendar?.ok) lines.push('Calendario BLS non disponibile.');
+    else if(!calendar.items.length) lines.push('Nessuna pubblicazione BLS rilevata nell’intervallo.');
+    else for(const e of calendar.items) lines.push(briefingTime(e.time)+' — '+e.title+' [BLS]');
+    lines.push('Copertura calendario: solo BLS USA; riunioni Fed/BCE, BEA e dati societari non ancora coperti automaticamente.');
+    lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');
+    for(const feed of snapshot.results.filter(x=>x.source!=='BLS')) {
+        if(!feed.ok) lines.push(feed.source+': fonte non disponibile.');
+        else if(!feed.items.length) lines.push(feed.source+': nessun comunicato recente rilevato.');
+        else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']');
+    }
+    lines.push('', 'RISCHI E FORZA RELATIVA');
+    const comparable = snapshot.assets.filter(x=>!x.unavailable&&now-x.quotedAt<=900000&&Number.isFinite(x.change)).sort((a,b)=>b.change-a.change);
+    lines.push(comparable.length>=2 ? 'Tra le quotazioni indicative recenti: maggiore variazione '+comparable[0].label+', minore '+comparable.at(-1).label+'. Orari e mercati possono differire.' : 'Confronto non affidabile: dati recenti insufficienti.');
+    lines.push('VIX, DXY e Treasury: consultare il regime sopra. Nessuna causalità verificata; dati indicativi, non feed di esecuzione.');
+    return lines.join('\n');
+}
+
 async function generaBriefingGiornaliero({ force = false } = {}) {
     const button = document.getElementById('btnTodayBriefing');
     const output = document.getElementById('todayBriefingOutput');
     if (!button || !output || button.disabled) return;
     button.disabled = true;
     button.textContent = 'Generazione…';
-    output.textContent = 'Sto preparando il briefing con i dati disponibili…';
+    output.textContent = 'Sto verificando prezzi, eventi e comunicati ufficiali…';
     try {
-        const session = await getCopilotSession();
-        const reportDate = dataLocaleIso();
-        if (!force) {
-            const existing = await leggiReportGiornaliero(session, 'briefing', reportDate);
-            if (existing?.content) {
-                output.textContent = formatBriefingForDisplay(existing.content);
-                return;
-            }
+        const [snapshot] = await Promise.all([loadMarketIntelligence(force), calcolaMarketRegime(true)]);
+        const regime = window.omnitradeRegimeContextError ? null : window.omnitradeRegimeSnapshot;
+        const base = buildMarketBriefing(snapshot, regime);
+        // Il report fattuale è completo anche con AI irraggiungibile.
+        output.textContent = base;
+        let report = base;
+        try {
+            if (!snapshot.assets.some(asset=>!asset.unavailable) && !snapshot.results.some(feed=>feed.ok)) throw new Error('Nessuna fonte disponibile');
+            const interpretation = !force && briefingInterpretationCache?.snapshot === snapshot ? briefingInterpretationCache.text : await inviaRichiestaAICopilot(
+                'Commenta in massimo 4 frasi i rischi e le possibili interpretazioni dei dati forniti. Distingui fatti e ipotesi. Non inventare eventi, prezzi o cause. Non dare indicazioni di acquisto/vendita. Non ripetere il briefing.',
+                {level:'quick',format:'free',context:base});
+            if(typeof interpretation!=='string' || !interpretation.trim()) throw new Error('Risposta vuota');
+            briefingInterpretationCache = {snapshot,text:interpretation};
+            if(typeof interpretation==='string' && interpretation.trim()) report += '\n\nINTERPRETAZIONE AI (NON VERIFICATA)\n'+formatBriefingForDisplay(interpretation);
+        } catch (_) {
+            report += '\n\nInterpretazione AI non disponibile; il briefing fattuale resta consultabile.';
         }
-        const metadata = session.user.user_metadata || {};
-        const displayName = String(metadata.full_name || metadata.name || metadata.username || '').trim().split(/\s+/)[0] || 'Trader';
-        const context = await preparaContestoCopilot();
-        const prompt = `Prepara il briefing di oggi (${reportDate}) per ${displayName}, usando solo i dati nel contesto. Includi regime, asset forti/deboli soltanto se misurabili dai dati forniti, evento macro solo se disponibile e stato del portfolio. Non inventare prezzi, notizie, eventi, percentuali o esposizioni. Se il calendario macro non è accessibile o un indicatore manca, scrivilo. Non suggerire un'allocazione né ordini personalizzati. Mantieni la risposta breve, in testo semplice, senza emoji o Markdown, nel formato OmniTrade standard.`;
-        const briefing = await inviaRichiestaAICopilot(prompt, { level: 'trading', context });
-        await salvaReportGiornaliero(session, 'briefing', reportDate, briefing);
-        output.textContent = formatBriefingForDisplay(briefing);
-    } catch (error) {
-        output.textContent = `Briefing non disponibile: ${error.message}. Verifica accesso, configurazione AI e migration copilot_daily_reports su Supabase.`;
+        output.textContent = report;
+        try {
+            const session = await getCopilotSession();
+            await salvaReportGiornaliero(session,'briefing',dataLocaleIso(),report);
+        } catch (_) { /* Salvataggio facoltativo: il report rimane visibile. */ }
+    } catch(error) {
+        output.textContent = 'Briefing non disponibile: '+error.message;
     } finally {
         button.disabled = false;
         button.textContent = 'Rigenera briefing';
