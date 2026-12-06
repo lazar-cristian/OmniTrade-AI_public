@@ -870,7 +870,7 @@ function spreadValido(bid, ask) {
 }
 
 function normalizzaQuota({
-    price, quotedAt, source, currency, kind, bid, ask, fetchedAt, symbol, instrumentType, declaredDelayMinutes, marketState
+    price, quotedAt, source, currency, kind, bid, ask, fetchedAt, symbol, instrumentType, declaredDelayMinutes, marketState, priceBasis
 }, now = Date.now()) {
     price = Number(price);
     quotedAt = Number(quotedAt);
@@ -885,7 +885,7 @@ function normalizzaQuota({
             : delay > 0 ? 'DELAYED' : kind === 'spot' ? 'SNAPSHOT' : 'INDICATIVE';
     const quote = {
         price, quotedAt, source, currency, kind, freshness, dataStatus, symbol, instrumentType,
-        marketState, declaredDelayMinutes: delay,
+        marketState, priceBasis, declaredDelayMinutes: delay,
         fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : now
     };
     if (kind === 'spot' && spreadValido(Number(bid), Number(ask))) {
@@ -908,7 +908,7 @@ function quotaYahoo(json) {
 
 function quotaCoinbase(json, ticker) {
     return normalizzaQuota({ price: json?.price, quotedAt: Date.parse(json?.time), source: 'Coinbase Exchange',
-        currency: 'USD', kind: 'spot', symbol: ticker, instrumentType: 'spot', bid: json?.bid, ask: json?.ask });
+        currency: 'USD', kind: 'spot', symbol: ticker, instrumentType: 'spot', priceBasis: json?.priceBasis, bid: json?.bid, ask: json?.ask });
 }
 
 async function caricaQuotaMercato(ticker) {
@@ -3369,7 +3369,7 @@ async function chiudiPosizionePaper(id) {
 function aggiornaStatoQuotaPaper(quota,ticker) {
     const status=document.getElementById('paperQuoteStatus');
     if(!status)return;
-    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+' · '+briefingTime(quota.quotedAt)
+    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+(quota.priceBasis==='midpoint'?' (medio bid/ask)':'')+' · '+briefingTime(quota.quotedAt)
         +(spreadValido(quota.bid,quota.ask)?' · Bid '+quota.bid+' / Ask '+quota.ask:' · Spread non disponibile');
     status.classList.toggle('is-stale',!quotaUtilizzabilePaper(quota));
 }
@@ -4051,6 +4051,21 @@ function rispostaRapidaDaGlossario(query) {
     return `Analisi\n${match.definition}\n\nRischi\nÈ una definizione didattica, non una previsione né una raccomandazione.\n\nAzione consigliata\nControlla formula, timeframe e campione prima di interpretare la metrica.\n\nMotivazione\nRisposta locale dal glossario: pronta senza chiamate al provider AI.`;
 }
 
+function riepilogoForzaRelativa(snapshot, now = Date.now()) {
+    const ranked = snapshot.assets.filter(asset => !asset.unavailable &&
+        Number.isFinite(asset.change) && Number.isFinite(asset.quotedAt) &&
+        asset.quotedAt > 0 && asset.quotedAt <= now + 5000 && now - asset.quotedAt <= 900000)
+        .sort((left, right) => right.change - left.change);
+    if (ranked.length < 2) {
+        return 'Forza relativa non disponibile: servono almeno due variazioni indicative confrontabili rilevate negli ultimi 15 minuti.';
+    }
+
+    const lines = ranked.map(asset =>
+        `${asset.label}: ${asset.change >= 0 ? '+' : ''}${asset.change.toFixed(2)}% · ${asset.source} · ${briefingTime(asset.quotedAt)}`);
+    return ['Variazioni indicative dalla seduta precedente, ordinate dalla maggiore alla minore.',
+        ...lines, 'Le rilevazioni e le chiusure di riferimento possono avere orari diversi.'].join('\n');
+}
+
 async function inviaInChat() {
     const input = document.getElementById('chatInput');
     if (input.value.trim() === "") return;
@@ -4066,9 +4081,11 @@ async function inviaInChat() {
 
     try {
         const level = document.getElementById('copilotResponseLevel')?.value || 'trading';
-        const risposta = level === 'quick'
-            ? rispostaRapidaDaGlossario(userText) || await inviaRichiestaAICopilot(userText, { level })
-            : await inviaRichiestaAICopilot(userText, { level });
+        const localGlossary = level === 'quick' ? rispostaRapidaDaGlossario(userText) : null;
+        const asksRelativeStrength = /^quali asset mostrano (?:la )?maggiore forza relativa[?.]?$/i.test(userText.trim());
+        const risposta = localGlossary || (asksRelativeStrength
+            ? riepilogoForzaRelativa(await loadMarketIntelligence())
+            : await inviaRichiestaAICopilot(userText, { level }));
         document.getElementById(idAttesa).innerHTML = escapeHtml(risposta).replace(/\n/g, '<br>');
     } catch (e) {
         const elAttesa = document.getElementById(idAttesa);

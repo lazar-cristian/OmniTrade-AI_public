@@ -115,3 +115,18 @@ test('briefing classifies intermarket direction only with recent observations', 
   assets[0].quotedAt = now - 3600000;
   assert.match(buildMarketBriefing({assets,results:[]}, null, now), /Scenario corrente non classificabile/);
 });
+test('deterministic Copilot ranks only recent observations and cites sources', () => {
+  const block = app.slice(app.indexOf('function riepilogoForzaRelativa'),app.indexOf('async function inviaInChat'));
+  const summary = new Function('briefingTime',block+'; return riepilogoForzaRelativa;')(()=>'12:00');
+  const now=Date.parse('2026-12-07T12:00:00Z');
+  const assets = [
+    {label:'SPX',change:1,source:'Yahoo Finance',quotedAt:now-1000},
+    {label:'NDX',change:2,source:'Yahoo Finance',quotedAt:now-1000},
+    {label:'Vecchio',change:50,quotedAt:now-960000}
+  ];
+  const text=summary({assets},now);
+  assert.match(text,/NDX: \+2\.00% · Yahoo Finance · 12:00/);
+  assert.ok(text.indexOf('NDX')<text.indexOf('SPX'));
+  assert.doesNotMatch(text,/Vecchio/);
+  assert.match(summary({assets:assets.slice(0,1)},now),/non disponibile/);
+});

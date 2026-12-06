@@ -2,6 +2,7 @@
 // Distribuire external-data-rebuild soltanto su un progetto Supabase di sviluppo.
 
 import { fetchBlsCalendar } from "./bls-calendar.ts";
+import { fetchCoinbaseQuote } from "./coinbase-quote.ts";
 import { readProvider } from "./provider-cache.ts";
 
 const corsHeaders = {
@@ -53,11 +54,11 @@ Deno.serve(async (req: Request) => {
     if (tipo === "coinbase-quote") {
       const ticker = url.searchParams.get("ticker") || "";
       if (!["BTC-USD","ETH-USD","XRP-USD","SOL-USD","ADA-USD","DOGE-USD","LTC-USD"].includes(ticker)) return rispostaErrore("Coppia non supportata");
-      const result = await readProvider("Coinbase", "https://api.exchange.coinbase.com/products/" + ticker + "/ticker",
-        "OmniTradeAI/1.0", { timeoutMs: 2000, ttlMs: 1500 });
-      if (result.status !== 200) return rispostaErrore("Coinbase non disponibile", 502);
-      const body = JSON.parse(result.body);
-      return new Response(JSON.stringify({price:body.price,time:body.time,bid:body.bid,ask:body.ask}), {headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+      const result = await fetchCoinbaseQuote(ticker);
+      if (!result.quote) return rispostaErrore(`Coinbase non disponibile (${result.reason})`, 502);
+      return new Response(JSON.stringify(result.quote), {
+        headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}
+      });
     }
 
     if (tipo === "bls-calendar") {
@@ -72,11 +73,15 @@ Deno.serve(async (req: Request) => {
     }
 
     // Allowlist: nessun URL arbitrario dal client.
+    const secContact = Deno.env.get("SEC_CONTACT_EMAIL")?.trim();
+    const secUserAgent = secContact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secContact)
+      ? "OmniTrade AI " + secContact
+      : "OmniTradeAI/1.0 (+https://github.com/lazar-cristian/OmniTrade-AI_public)";
     const officialFeeds: Record<string, { url: string; contentType: string; userAgent?: string }> = {
       "nvidia-filings": {
         url: "https://data.sec.gov/submissions/CIK0001045810.json",
         contentType: "application/json",
-        userAgent: "OmniTradeAI/1.0 (+https://github.com/lazar-cristian/OmniTrade-AI_public)",
+        userAgent: secUserAgent,
       },
       "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
       "fed-calendar": { url: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", contentType: "text/html" },
@@ -88,11 +93,11 @@ Deno.serve(async (req: Request) => {
       const feed = officialFeeds[tipo];
       const isEcb = tipo.startsWith("ecb-");
       const result = await readProvider(tipo, feed.url, feed.userAgent || USER_AGENT, {
-        timeoutMs: isEcb ? 2600 : 2400,
+        timeoutMs: tipo === "nvidia-filings" ? 2800 : isEcb ? 2600 : 2400,
         ttlMs: 300_000,
       });
       if (result.status !== 200) {
-        return rispostaErrore(`Fonte ufficiale non disponibile (HTTP ${result.status})`, 502);
+        return rispostaErrore(`Fonte ufficiale non disponibile (${result.failure ?? "HTTP"} ${result.status})`, 502);
       }
       const body = result.body;
       if (body.length > 2000000) return rispostaErrore("Feed troppo grande", 502);
