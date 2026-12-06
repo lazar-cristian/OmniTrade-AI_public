@@ -676,7 +676,7 @@ function switchView(viewId, element) {
     if (viewId === 'diario') { inizializzaModuloDiario(); caricaDiario(); }
     if (viewId === 'regime') calcolaMarketRegime();
     if (viewId === 'builder') inizializzaBuilderView();
-    if (viewId === 'papertrading') aggiornaTabellaPaperTrading();
+    if (viewId === 'papertrading') aggiornaPrezziPaper();
     if (viewId === 'marketplace') caricaMarketplaceEEncyclopedia();
     if (viewId === 'glossario') caricaGlossario();
     if (viewId === 'glossario') renderStrategieAcademy();
@@ -3116,166 +3116,156 @@ function clonaStrategiaNelBuilder(index) {
 }
 
 /* ============ FASE 4: PAPER TRADING SIMULATOR ============ */
-let paperState = {
-    saldo: 100000.0,
-    pnlRealizzato: 0.0,
-    posizioni: []
-};
-
-// Inizializzazione stato locale
-try {
-    const salvato = localStorage.getItem('omnitrade_paper_state');
-    if (salvato) paperState = JSON.parse(salvato);
-} catch (_) {}
-
-function salvaPaperState() {
-    localStorage.setItem('omnitrade_paper_state', JSON.stringify(paperState));
+const PAPER_FEE = 0.0005;
+const PAPER_SLIPPAGE = 0.0002;
+function newPaperState() { return {saldo:100000,pnlRealizzato:0,posizioni:[],storico:[]}; }
+function paperMargin(p) { return p.prezzoIngresso*p.quantita; }
+function paperFill(price, direction, closing=false) {
+    return price*(1+PAPER_SLIPPAGE*((direction==='long')!==closing?1:-1));
+}
+function paperCloseCalc(p, price) {
+    const exit=paperFill(price,p.direzione,true);
+    const gross=(exit-p.prezzoIngresso)*(p.direzione==='long'?1:-1)*p.quantita*p.leva;
+    const exitFee=exit*p.quantita*p.leva*PAPER_FEE;
+    return {exit,gross,exitFee,net:gross-p.commissione-exitFee};
+}
+function paperFunds(state, marks) {
+    let unrealized=0, margin=0, complete=true;
+    for(const p of state.posizioni) {
+        margin+=paperMargin(p);
+        const quote=marks.get(p.ticker);
+        if(!quote || !quotaUtilizzabilePaper(quote)) {complete=false;continue;}
+        const closing=paperCloseCalc(p,quote.price);
+        unrealized+=closing.gross-closing.exitFee;
+    }
+    return {margin,unrealized:complete?unrealized:null,equity:complete?state.saldo+unrealized:null,
+        available:complete?state.saldo+unrealized-margin:null};
+}
+let paperState=newPaperState();
+let paperStorageKey=null, paperBusy=false;
+const paperMarks=new Map();
+async function ensurePaperAccount() {
+    const {data,error}=await sb.auth.getSession();
+    if(error || !data?.session?.user?.id) throw new Error('Sessione non disponibile');
+    const key='omnitrade_paper_v2_'+data.session.user.id;
+    if(key===paperStorageKey) return;
+    const saved=localStorage.getItem(key);
+    paperState=saved?JSON.parse(saved):newPaperState();
+    if(!Number.isFinite(paperState.saldo)||!Number.isFinite(paperState.pnlRealizzato)||!Array.isArray(paperState.posizioni)||!Array.isArray(paperState.storico)) throw new Error('Conto demo non leggibile');
+    paperStorageKey=key;
+    paperMarks.clear();
+}
+function salvaPaperState(next=paperState) {
+    if(!paperStorageKey) throw new Error('Conto demo non inizializzato');
+    localStorage.setItem(paperStorageKey,JSON.stringify(next));
+    paperState=next;
     aggiornaTabellaPaperTrading();
 }
-
 function resetContoDemo() {
+    if(paperBusy) return;
     apriModale({
-        titolo: 'Azzerare il conto demo?',
-        messaggio: 'Il saldo, il P&L realizzato e tutte le posizioni simulate verranno cancellati.',
-        testoAnnulla: 'Mantieni conto',
-        testoConferma: 'Azzera conto',
-        onConferma: () => {
-            paperState = { saldo: 100000.0, pnlRealizzato: 0.0, posizioni: [] };
-            salvaPaperState();
-            toast('Conto Paper Trading resettato a $100,000.00', 'success');
+        titolo:'Azzerare il conto demo?',
+        messaggio:'Saldo, posizioni e storico di questo conto simulato verranno cancellati.',
+        testoAnnulla:'Mantieni conto',testoConferma:'Azzera conto',
+        onConferma:async()=>{
+            if(paperBusy)return;
+            paperBusy=true;
+            try { await ensurePaperAccount(); salvaPaperState(newPaperState()); paperMarks.clear(); toast('Conto demo resettato.','success'); }
+            catch(error){toast(error.message,'error');}
+            finally{paperBusy=false;}
         }
     });
 }
-
+async function refreshPaperMarks() {
+    const symbols=[...new Set(paperState.posizioni.map(p=>p.ticker))];
+    await Promise.all(symbols.map(async ticker=>{
+        try {
+            const q=await ottieniQuotaMercato(ticker);
+            if(quotaUtilizzabilePaper(q)) paperMarks.set(ticker,q); else paperMarks.delete(ticker);
+        } catch (_) {paperMarks.delete(ticker);}
+    }));
+}
+async function aggiornaPrezziPaper() {
+    if(paperBusy)return;
+    paperBusy=true;
+    try {await ensurePaperAccount(); await refreshPaperMarks(); aggiornaTabellaPaperTrading();}
+    catch(error){toast(error.message,'error');}
+    finally{paperBusy=false;}
+}
 async function eseguiOrdinePaper(direzione) {
-    const ticker = document.getElementById('paperTicker').value.trim().toUpperCase();
-    const qty = Number(document.getElementById('paperQty').value);
-    const leva = Number(document.getElementById('paperLeverage').value);
-    if (!['long', 'short'].includes(direzione) || !ticker || !Number.isFinite(qty) || qty <= 0
-        || ![1, 2, 5, 10].includes(leva)) {
-        toast('Inserisci un ticker, una quantità positiva e una leva valida.', 'error');
-        return;
+    if(paperBusy)return;
+    const ticker=document.getElementById('paperTicker').value.trim().toUpperCase();
+    const qty=Number(document.getElementById('paperQty').value);
+    const leva=Number(document.getElementById('paperLeverage').value);
+    if(!['long','short'].includes(direzione)||!cryptoSpotProducts.has(ticker)||!Number.isFinite(qty)||qty<=0||![1,2,5,10].includes(leva)){
+        toast('Usa un ticker spot USD supportato (BTC-USD, ETH-USD, XRP-USD, SOL-USD, ADA-USD, DOGE-USD, LTC-USD), quantità positiva e leva valida.','error');return;
     }
-
-    toast(`Recupero prezzo di mercato per ${ticker}...`, 'info');
-    let quota;
+    paperBusy=true;
     try {
-        quota = await ottieniQuotaMercato(ticker);
-    } catch (error) {
-        toast(`Ordine non eseguito: prezzo non disponibile per ${ticker}. ${error.message}`, 'error');
-        return;
-    }
-    
-    aggiornaStatoQuotaPaper(quota, ticker);
-    if (!quotaUtilizzabilePaper(quota)) {
-        toast(`Ordine non eseguito: il prezzo di ${ticker} non è una quotazione spot USD recente e verificabile.`, 'error');
-        return;
-    }
-    const prezzoLive = quota.price;
-
-    // Calcolo Slippage e Commissione (0.05%)
-    const commissione = (prezzoLive * qty * leva) * 0.0005;
-    const slippage = prezzoLive * 0.0002;
-    const prezzoEseguito = direzione === 'long' ? (prezzoLive + slippage) : (prezzoLive - slippage);
-    if (![commissione, prezzoEseguito].every(Number.isFinite) || prezzoEseguito <= 0) {
-        toast('Ordine non eseguito: prezzo o importo fuori dai limiti validi.', 'error');
-        return;
-    }
-
-    const nuovaPos = {
-        id: 'paper-' + Date.now(),
-        ticker,
-        direzione,
-        quantita: qty,
-        leva,
-        prezzoIngresso: parseFloat(prezzoEseguito.toFixed(2)),
-        commissione: parseFloat(commissione.toFixed(2)),
-        apertaIl: new Date().toISOString()
-    };
-
-    paperState.saldo -= commissione;
-    paperState.posizioni.push(nuovaPos);
-    salvaPaperState();
-
-    toast(`Eseguito ${direzione.toUpperCase()} ${qty}x ${ticker} @ $${prezzoEseguito.toFixed(2)} (Comm: $${commissione.toFixed(2)})`, 'success');
+        await ensurePaperAccount();
+        const [quota]=await Promise.all([ottieniQuotaMercato(ticker),refreshPaperMarks()]);
+        aggiornaStatoQuotaPaper(quota,ticker);
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot USD recente non disponibile');
+        paperMarks.set(ticker,quota);
+        const price=paperFill(quota.price,direzione);
+        const fee=price*qty*leva*PAPER_FEE;
+        const margin=price*qty;
+        const funds=paperFunds(paperState,paperMarks);
+        if(!Number.isFinite(fee+margin)||funds.available===null||funds.available<margin+fee)throw new Error('Margine disponibile insufficiente o quotazioni aperte non verificabili');
+        const p={id:crypto.randomUUID(),ticker,direzione,quantita:qty,leva,prezzoIngresso:price,commissione:fee,apertaIl:new Date().toISOString(),source:quota.source,quotedAt:quota.quotedAt};
+        salvaPaperState({...paperState,saldo:paperState.saldo-fee,posizioni:[...paperState.posizioni,p]});
+        toast('Ordine simulato eseguito su '+ticker,'success');
+    }catch(error){toast('Ordine non eseguito: '+error.message,'error');}
+    finally{paperBusy=false;}
 }
-
 async function chiudiPosizionePaper(id) {
-    const posizione = paperState.posizioni.find(p => p.id === id);
-    if (!posizione) return;
-    toast(`Recupero prezzo di mercato per chiudere ${posizione.ticker}...`, 'info');
-    try {
-        const quota = await ottieniQuotaMercato(posizione.ticker);
-        
-        aggiornaStatoQuotaPaper(quota, posizione.ticker);
-        if (!quotaUtilizzabilePaper(quota)) {
-            throw new Error('Prezzo scaduto: aggiorna i dati prima di chiudere la posizione.');
-        }
-        const prezzoLive = quota.price;
-        const idx = paperState.posizioni.findIndex(p => p.id === id);
-        if (idx === -1) return;
-        const pos = paperState.posizioni[idx];
-        const slippage = prezzoLive * 0.0002;
-        const prezzoUscita = parseFloat((prezzoLive + (pos.direzione === 'long' ? -slippage : slippage)).toFixed(2));
-        const pnlLordo = (pos.direzione === 'long'
-            ? (prezzoUscita - pos.prezzoIngresso)
-            : (pos.prezzoIngresso - prezzoUscita)) * pos.quantita * pos.leva;
-        const commUscita = (prezzoUscita * pos.quantita * pos.leva) * 0.0005;
-        const pnlNetto = parseFloat((pnlLordo - pos.commissione - commUscita).toFixed(2));
-
-        paperState.saldo += pnlLordo - commUscita;
-        paperState.pnlRealizzato += pnlNetto;
-        paperState.posizioni.splice(idx, 1);
-        salvaPaperState();
-
-        toast(`Posizione ${pos.ticker} chiusa. P&L Netto: ${pnlNetto >= 0 ? '+$' : '-$'}${Math.abs(pnlNetto).toFixed(2)}`, pnlNetto >= 0 ? 'success' : 'error');
-    } catch (error) {
-        toast(`Posizione non chiusa: prezzo non disponibile per ${posizione.ticker}. ${error.message}`, 'error');
-    }
+    if(paperBusy)return;
+    paperBusy=true;
+    try{
+        await ensurePaperAccount();
+        const p=paperState.posizioni.find(p=>p.id===id);
+        if(!p)return;
+        const quota=await ottieniQuotaMercato(p.ticker);
+        aggiornaStatoQuotaPaper(quota,p.ticker);
+        if(!quotaUtilizzabilePaper(quota))throw new Error('Quotazione spot recente non disponibile');
+        const c=paperCloseCalc(p,quota.price);
+        if(!Number.isFinite(c.net))throw new Error('P&L non valido');
+        paperMarks.set(p.ticker,quota);
+        salvaPaperState({...paperState,saldo:paperState.saldo+c.gross-c.exitFee,pnlRealizzato:paperState.pnlRealizzato+c.net,
+            posizioni:paperState.posizioni.filter(x=>x.id!==id),
+            storico:[...paperState.storico,{...p,prezzoUscita:c.exit,commissioneUscita:c.exitFee,pnlNetto:c.net,chiusaIl:new Date().toISOString(),exitSource:quota.source,exitQuotedAt:quota.quotedAt}]});
+        toast('Posizione chiusa. P&L netto: '+c.net.toFixed(2)+' USD','success');
+    }catch(error){toast('Posizione non chiusa: '+error.message,'error');}
+    finally{paperBusy=false;}
 }
-
-function aggiornaStatoQuotaPaper(quota, ticker) {
-    const status = document.getElementById('paperQuoteStatus');
-    if (!status) return;
-    const quotedAt = new Date(quota.quotedAt);
-    status.textContent = Number.isFinite(quotedAt.getTime())
-        ? `Prezzo ${ticker}: $${quota.price.toLocaleString('en-US', { maximumFractionDigits: 4 })} · ${quota.source} · ${quota.freshness === 'fresh' ? 'spot recente' : quota.freshness === 'indicative' ? 'indicativo' : 'non recente'} · dato del ${quotedAt.toLocaleString('it-IT')}`
-        : `Prezzo ${ticker} senza data di aggiornamento verificabile.`;
-    
-    status.classList.toggle('is-stale', !quotaUtilizzabilePaper(quota));
+function aggiornaStatoQuotaPaper(quota,ticker) {
+    const status=document.getElementById('paperQuoteStatus');
+    if(!status)return;
+    status.textContent=ticker+' · '+quota.price+' '+quota.currency+' · '+quota.source+' · '+briefingTime(quota.quotedAt);
+    status.classList.toggle('is-stale',!quotaUtilizzabilePaper(quota));
 }
-
 function aggiornaTabellaPaperTrading() {
-    const elSaldo = document.getElementById('paperSaldo');
-    const elPnl = document.getElementById('paperPnlRealizzato');
-    const elCount = document.getElementById('paperAperteCount');
-    const wrap = document.getElementById('paperPosizioniWrap');
-
-    if (elSaldo) elSaldo.innerText = '$' + paperState.saldo.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (elPnl) {
-        elPnl.innerText = (paperState.pnlRealizzato >= 0 ? '+$' : '-$') + Math.abs(paperState.pnlRealizzato).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        elPnl.style.color = paperState.pnlRealizzato >= 0 ? UI_COLORS.up : UI_COLORS.down;
-    }
-    if (elCount) elCount.innerText = paperState.posizioni.length;
-
-    if (!wrap) return;
-    if (paperState.posizioni.length === 0) {
-        wrap.innerHTML = '<p class="placeholder-text">Nessuna posizione aperta in simulazione. Apri un ordine a sinistra per iniziare.</p>';
-        return;
-    }
-
-    const rows = paperState.posizioni.map(p => `
-        <tr>
-            <td>${new Date(p.apertaIl).toLocaleTimeString('it-IT')}</td>
-            <td><strong>${escapeHtml(p.ticker)}</strong></td>
-            <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${p.direzione.toUpperCase()} ${p.leva}x</span></td>
-            <td>${p.quantita}</td>
-            <td>$${p.prezzoIngresso.toLocaleString('en-US')}</td>
-            <td>-$${p.commissione.toFixed(2)}</td>
-            <td><button class="btn-sec" style="padding:6px 12px; font-size:14px;" onclick="chiudiPosizionePaper('${p.id}')">Chiudi ora</button></td>
-        </tr>`).join('');
-
-    wrap.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Ora</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Costi</th><th>Azione</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const elSaldo=document.getElementById('paperSaldo'),elPnl=document.getElementById('paperPnlRealizzato'),elCount=document.getElementById('paperAperteCount'),wrap=document.getElementById('paperPosizioniWrap');
+    if(!wrap)return;
+    if(!paperStorageKey){wrap.textContent='Caricamento conto demo…';return;}
+    const money=n=>Number.isFinite(n)?n.toLocaleString('en-US',{style:'currency',currency:'USD'}):'N/D';
+    if(elSaldo)elSaldo.innerText=money(paperState.saldo);
+    if(elPnl){elPnl.innerText=money(paperState.pnlRealizzato);elPnl.style.color=paperState.pnlRealizzato>=0?UI_COLORS.up:UI_COLORS.down;}
+    if(elCount)elCount.innerText=paperState.posizioni.length;
+    const funds=paperFunds(paperState,paperMarks);
+    const rows=paperState.posizioni.map(p=>{
+        const q=paperMarks.get(p.ticker),live=q&&quotaUtilizzabilePaper(q);
+        const pnl=live?paperCloseCalc(p,q.price).net:null;
+        return '<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+' '+p.leva+'x</td><td>'+p.quantita+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(live?q.price:null)+'</td><td>'+money(pnl)+'</td><td>'+ (live?escapeHtml(briefingTime(q.quotedAt)):'N/D')+'</td><td><button class="btn-sec" data-paper-close="'+escapeHtml(p.id)+'">Chiudi</button></td></tr>';
+    }).join('');
+    const history=paperState.storico.slice(-100).reverse().map(p=>'<tr><td>'+escapeHtml(p.ticker)+'</td><td>'+escapeHtml(p.direzione)+'</td><td>'+money(p.prezzoIngresso)+'</td><td>'+money(p.prezzoUscita)+'</td><td>'+money(p.pnlNetto)+'</td><td>'+escapeHtml(briefingTime(p.chiusaIl))+'</td></tr>').join('');
+    wrap.innerHTML='<p>Equity: '+money(funds.equity)+' · Margine impegnato: '+money(funds.margin)+' · Disponibile: '+money(funds.available)+' · P&L non realizzato (al netto del costo di uscita): '+money(funds.unrealized)+'</p>'+
+      '<p>Simulazione locale crypto spot USD; leva sintetica, non replica un broker. Commissioni e slippage fissi; liquidazione e funding non simulati. Quantità indica unità base prima della leva.</p>'+
+      '<button class="btn-sec" id="paperRefreshQuotes">Aggiorna quotazioni</button>'+
+      '<div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo</th><th>P&L netto</th><th>Dato del</th><th>Azione</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      '<h3>Operazioni chiuse (ultime 100)</h3><div class="table-scroll"><table><thead><tr><th>Ticker</th><th>Direzione</th><th>Ingresso</th><th>Uscita</th><th>P&L netto</th><th>Chiusura</th></tr></thead><tbody>'+history+'</tbody></table></div>';
+    wrap.querySelector('#paperRefreshQuotes').addEventListener('click',aggiornaPrezziPaper);
+    wrap.querySelectorAll('[data-paper-close]').forEach(button=>button.addEventListener('click',()=>chiudiPosizionePaper(button.dataset.paperClose)));
 }
 
 /* ============ COPILOT CONTESTUALE E REPORT GIORNALIERI ============ */
