@@ -5,6 +5,10 @@ const app=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8
 const normal=app.slice(app.indexOf('function normalizzaCandeleStoriche'),app.indexOf('async function ottieniSerieMercato'));
 const core=app.slice(app.indexOf('function validateBuilderStrategy'),app.indexOf('function calcolaMetricheBacktest'));
 const {normalizzaCandeleStoriche,calcolaBacktestVWAP,matchesBuilderRule,builderSignals,validateBuilderStrategy}=new Function('const candelaNellaSessione=()=>true;'+normal+core+';return {normalizzaCandeleStoriche,calcolaBacktestVWAP,matchesBuilderRule,builderSignals,validateBuilderStrategy};')();
+const metricsBlock = app.slice(app.indexOf('function calcolaMetricheBacktest'), app.indexOf('function stimaRiskOfRuin'));
+const { confrontoBenchmarkBacktest, calcolaMetricheBacktest } = new Function(
+  metricsBlock + ';return {confrontoBenchmarkBacktest,calcolaMetricheBacktest};'
+)();
 const settings={soglia:1,rr:2,sessione:'ALL',commissione:0};
 const candle=(time,open,high,low,close,vwap=100)=>({time,open,high,low,close,vwap,volume:10,session:'a'});
 test('reject invalid and duplicate OHLC and never fabricate open',()=>{
@@ -86,7 +90,7 @@ test('dashboard runs the engine on closed historical data and exposes assumption
   ottieniSerieMercato:async()=>({candles:[candle(60,95,96,94,95),candle(120,96,98,95,96),candle(180,101,103,92,95)],fetchedAt:250000,meta:{timezone:'UTC',observedThrough:239}}),
   renderVwapMarketData:()=>{},renderGraficiBacktest:(_series,r)=>{result=r},
   chiaveConfigurazioneBacktest:()=>'test',escapeHtml:String,calcolaBacktestVWAP,
-  calcolaMetricheBacktest:()=>({netProfitR:0}),stimaRiskOfRuin:()=>null,
+  calcolaMetricheBacktest,confrontoBenchmarkBacktest,stimaRiskOfRuin:()=>null,
   formattaOraMercato:String,analizzaSessioniBacktest:()=>[],analizzaOreBacktest:()=>[],aggiornaStepperStrategie:()=>{}
  };
  const run=new Function(...Object.keys(dependencies),'let vwapCurrentSeries,vwapBacktestConfigKey;'+entry+';return eseguiBacktestDaDati;')(...Object.values(dependencies));
@@ -96,6 +100,17 @@ test('dashboard runs the engine on closed historical data and exposes assumption
  assert.match(consoleBox.innerHTML,/2 candele considerate chiuse/);
  assert.match(consoleBox.innerHTML,/interruzioni intraday: 0/);
  assert.match(consoleBox.innerHTML,/spread storico, slippage variabile/);
+ assert.match(consoleBox.innerHTML,/Buy and hold sullo stesso strumento/);
  await run('BTC-USD','1d',1,2);
  assert.match(consoleBox.textContent,/solo su timeframe intraday/);
+});
+test('backtest comparison applies fees and compounds trade risk, with a zero equity floor', () => {
+  const prices = [{open:100,close:102},{open:102,close:110}];
+  const trades = [{netR:2},{netR:-1}];
+  const result = confrontoBenchmarkBacktest(prices,trades,1,1);
+  assert.ok(Math.abs(result.strategy - 0.98) < 1e-10);
+  assert.ok(Math.abs(result.benchmark - (110 * 0.99 / 101 - 1) * 100) < 1e-10);
+  assert.equal(confrontoBenchmarkBacktest(prices,[{netR:-15},{netR:2}],10,0).strategy,-100);
+  assert.equal(calcolaMetricheBacktest(trades,0).sharpe,null);
+  assert.ok(Number.isFinite(calcolaMetricheBacktest(Array.from({length:20},(_,i)=>trades[i%2]),0).sharpe));
 });

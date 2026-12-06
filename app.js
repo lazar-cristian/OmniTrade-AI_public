@@ -1458,10 +1458,10 @@ function calcolaBacktestVWAP(candles, { soglia, rr, sessione, commissione, sessi
 function calcolaMetricheBacktest(trades, maxDrawdownR) {
     const netProfitR = trades.reduce((sum, trade) => sum + trade.netR, 0);
     const expectancyR = trades.length ? netProfitR / trades.length : 0;
-    const variance = trades.length
-        ? trades.reduce((sum, trade) => sum + (trade.netR - expectancyR) ** 2, 0) / trades.length
+    const variance = trades.length >= 20
+        ? trades.reduce((sum, trade) => sum + (trade.netR - expectancyR) ** 2, 0) / (trades.length - 1)
         : 0;
-    const downsideDeviation = trades.length
+    const downsideDeviation = trades.length >= 20
         ? Math.sqrt(trades.reduce((sum, trade) => sum + Math.min(0, trade.netR) ** 2, 0) / trades.length)
         : 0;
     const deviation = Math.sqrt(variance);
@@ -1472,6 +1472,18 @@ function calcolaMetricheBacktest(trades, maxDrawdownR) {
         sortino: downsideDeviation > 0 ? expectancyR / downsideDeviation : null,
         recoveryFactor: maxDrawdownR < 0 ? netProfitR / Math.abs(maxDrawdownR) : null
     };
+}
+
+function confrontoBenchmarkBacktest(candles, trades, riskPercent, feePercent) {
+    const open = candles[0]?.open;
+    const close = candles.at(-1)?.close;
+    if (!(open > 0) || !(close > 0)) return null;
+    const fee = feePercent / 100;
+    const risk = riskPercent / 100;
+    const benchmark = close * (1 - fee) / (open * (1 + fee));
+    const equity = trades.reduce((value, trade) => value * Math.max(0, 1 + trade.netR * risk), 1);
+    if (!Number.isFinite(benchmark) || !Number.isFinite(equity)) return null;
+    return { benchmark: (benchmark - 1) * 100, strategy: (equity - 1) * 100 };
 }
 
 function stimaRiskOfRuin(trades, rischioPerTrade, orizzonte) {
@@ -1602,6 +1614,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
     const profitFactor = Number.isFinite(backtest.profitFactor) ? backtest.profitFactor.toFixed(2) : '∞';
     const metriche = calcolaMetricheBacktest(backtest.trades, backtest.maxDrawdownR);
     const rischioRovina = stimaRiskOfRuin(backtest.trades, parameters.rischioPerTrade, parameters.orizzonteMonteCarlo);
+    const confronto = confrontoBenchmarkBacktest(candeleBacktest, backtest.trades, parameters.rischioPerTrade, commissione);
     const intraday = ['1m', '2m', '5m', '15m', '30m', '60m', '1h', '90m'].includes(tf);
     const sessionLabel = strategy ? 'Filtri AND definiti nel Builder' : {
         ALL: 'Tutte le sessioni',
@@ -1650,6 +1663,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
                     <div class="kpi-card"><div class="kpi-label">Sortino per trade</div><div class="kpi-value">${numberOrDash(metriche.sortino)}</div></div>
                     <div class="kpi-card"><div class="kpi-label">Risk of Ruin stimato</div><div class="kpi-value">${rischioRovina == null ? 'N/D (<20 trade)' : rischioRovina.toFixed(1) + '%'}</div></div>
                 </div>` : `<div class="report-item">Nessun trade chiuso con questi parametri nel periodo disponibile. Prova un timeframe o una soglia diversa.</div>`}
+            ${confronto ? `<div class="report-item">Sul periodo delle candele completate, strategia simulata: ${confronto.strategy.toFixed(2)}% con rischio del ${parameters.rischioPerTrade}% del capitale residuo per trade. Buy and hold sullo stesso strumento: ${confronto.benchmark.toFixed(2)}% tra prima apertura e ultima chiusura, con i costi indicati per lato.</div>` : ''}
             <h3>Sessioni e fasce orarie</h3>
             ${sessionTable}
             ${hourSummary}
@@ -1657,7 +1671,7 @@ async function eseguiBacktestDaDati(ticker, tf, soglia, rr, strategy = null) {
                 ${strategy ? 'Regole AND: VWAP = deviazione assoluta %, volume = rapporto rispetto alle 20 candele precedenti, sweep = escursione % oltre il massimo/minimo delle 10 precedenti con rientro in chiusura (proxy OHLC, non order flow). Trend = chiusura oltre estremi delle 10 precedenti. Stop SWING = estremo precedente; stop 1R con target fisso = range della candela segnale; target VWAP usa R/R 2 se stop 1R. ' : ''}Simulazione: candele non ancora terminate al momento dello scaricamento escluse; VWAP stimato con HLC3 e volume per candela; ingresso all’apertura della candela successiva al segnale; target e stop definiti dalla strategia. Per VWAP standard il target è il VWAP del segnale e lo stop deriva dal R/R. L’apertura ha priorità; se entrambi i livelli vengono toccati dopo l’apertura, viene conteggiato prima lo stop. Dopo un buco nello storico, gli ingressi in attesa sono annullati e le posizioni ancora aperte sono chiuse al primo prezzo osservato secondo le regole del modello. L’ultima posizione residua è valorizzata alla chiusura del campione. I costi stimati sono applicati a entrata e uscita.
             </div>
             <div class="report-item warning">
-                Dati Yahoo Finance con ritardo e copertura variabili; spread storico, slippage variabile, liquidità e survivorship bias non sono modellati. Gli esiti fra candele mancanti non sono osservabili. Sharpe e Sortino sono rapporti per trade, non annualizzati. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
+                Dati Yahoo Finance con ritardo e copertura variabili; spread storico, slippage variabile, liquidità e survivorship bias non sono modellati. Gli esiti fra candele mancanti non sono osservabili. Sharpe e Sortino sono rapporti per trade, non annualizzati, mostrati da 20 operazioni chiuse. Risk of Ruin è una simulazione bootstrap (2.000 percorsi, rischio ${parameters.rischioPerTrade}% per trade, orizzonte ${parameters.orizzonteMonteCarlo} trade, soglia di rovina al 50% del capitale iniziale); con meno di 20 trade non viene stimato. Tutti i risultati sono campionari, non previsioni.
             </div>
         </div>`;
 }
