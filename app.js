@@ -869,7 +869,9 @@ function spreadValido(bid, ask) {
     return Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask >= bid;
 }
 
-function normalizzaQuota({ price, quotedAt, source, currency, kind, bid, ask }, now = Date.now()) {
+function normalizzaQuota({
+    price, quotedAt, source, currency, kind, bid, ask, fetchedAt, symbol, instrumentType, declaredDelayMinutes, marketState
+}, now = Date.now()) {
     price = Number(price);
     quotedAt = Number(quotedAt);
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quotedAt) || quotedAt <= 0 || quotedAt > now + 5000) {
@@ -877,7 +879,15 @@ function normalizzaQuota({ price, quotedAt, source, currency, kind, bid, ask }, 
     }
     const ageMs = Math.max(0, now - quotedAt);
     const freshness = kind === 'spot' ? (ageMs <= 60000 ? 'fresh' : 'stale') : (ageMs <= 900000 ? 'indicative' : 'stale');
-    const quote = { price, quotedAt, source, currency, kind, freshness, fetchedAt: now };
+    const delay = Number.isFinite(declaredDelayMinutes) && declaredDelayMinutes >= 0 ? declaredDelayMinutes : null;
+    const dataStatus = freshness === 'stale' ? 'STALE'
+        : marketState === 'CLOSED' ? 'MARKET_CLOSED'
+            : delay > 0 ? 'DELAYED' : kind === 'spot' ? 'SNAPSHOT' : 'INDICATIVE';
+    const quote = {
+        price, quotedAt, source, currency, kind, freshness, dataStatus, symbol, instrumentType,
+        marketState, declaredDelayMinutes: delay,
+        fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : now
+    };
     if (kind === 'spot' && spreadValido(Number(bid), Number(ask))) {
         quote.bid = Number(bid);
         quote.ask = Number(ask);
@@ -891,12 +901,14 @@ function quotaYahoo(json) {
     const meta = result.meta || {};
     // Le candele giornaliere non sono quotazioni eseguibili.
     return normalizzaQuota({ price: meta.regularMarketPrice, quotedAt: Number(meta.regularMarketTime) * 1000,
-        source: 'Yahoo Finance', currency: meta.currency || 'N/D', kind: 'indicative' });
+        source: 'Yahoo Finance', currency: meta.currency || 'N/D', kind: 'indicative',
+        symbol: meta.symbol, instrumentType: meta.instrumentType, marketState: meta.marketState,
+        declaredDelayMinutes: meta.exchangeDataDelayedBy });
 }
 
-function quotaCoinbase(json) {
+function quotaCoinbase(json, ticker) {
     return normalizzaQuota({ price: json?.price, quotedAt: Date.parse(json?.time), source: 'Coinbase Exchange',
-        currency: 'USD', kind: 'spot', bid: json?.bid, ask: json?.ask });
+        currency: 'USD', kind: 'spot', symbol: ticker, instrumentType: 'spot', bid: json?.bid, ask: json?.ask });
 }
 
 async function caricaQuotaMercato(ticker) {
@@ -904,7 +916,7 @@ async function caricaQuotaMercato(ticker) {
         try {
             const response = await fetchConFallback('coinbase-quote',{ticker},'');
             if (!response.ok) throw new Error('Coinbase HTTP ' + response.status);
-            const quote = quotaCoinbase(await response.json());
+            const quote = quotaCoinbase(await response.json(), ticker);
             if (quote.freshness === 'fresh') return quote;
         } catch (error) { console.warn('[Coinbase]', error.message); }
     }
@@ -3835,7 +3847,12 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
     for(const asset of snapshot.assets) {
         if(asset.unavailable) { lines.push(asset.label+': dato non disponibile'); continue; }
         const change = asset.change == null ? 'variazione N/D' : (asset.change>=0?'+':'')+asset.change.toFixed(2)+'%';
-        lines.push(asset.label+': '+asset.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' '+asset.currency+' | '+change+' | '+asset.source+' (indicativo) | '+briefingTime(asset.quotedAt)+(now-asset.quotedAt>900000?' | non recente':''));
+        const instrument = [asset.symbol, asset.instrumentType].filter(Boolean).join(' · ');
+        const delay = asset.declaredDelayMinutes > 0 ? ' | ritardo dichiarato ' + asset.declaredDelayMinutes + ' min' : '';
+        lines.push(asset.label + (instrument ? ' (' + instrument + ')' : '') + ': '
+            + asset.price.toLocaleString('it-IT', { maximumFractionDigits: 4 }) + ' ' + asset.currency
+            + ' | ' + change + ' | ' + asset.source + ' (indicativo)' + delay
+            + ' | rilevazione ' + briefingTime(asset.quotedAt) + (now - asset.quotedAt > 900000 ? ' | non recente' : ''));
     }
     lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
     for(const source of calendarSources){

@@ -58,3 +58,16 @@ test('historical data shares an in-flight request and preserves force refresh', 
   await load('SPX', '1d', '3mo', {force:true});
   assert.equal(count, 2);
 });
+test('quote cache preserves source timestamps and labels only declared delay', () => {
+  const now = Date.now();
+  const q = normalizzaQuota({
+    price:100, quotedAt:now-1000, fetchedAt:now-500, kind:'indicative',
+    symbol:'GC=F', instrumentType:'FUTURE', declaredDelayMinutes:15
+  },now);
+  assert.equal(q.dataStatus,'DELAYED');
+  assert.equal(q.instrumentType,'FUTURE');
+  assert.equal(normalizzaQuota(q,now+200).fetchedAt,now-500);
+  assert.equal(normalizzaQuota(q,now+900001).dataStatus,'STALE');
+  assert.equal(normalizzaQuota({...q,marketState:'CLOSED'},now).dataStatus,'MARKET_CLOSED');
+  assert.equal(normalizzaQuota({...q,declaredDelayMinutes:null},now).dataStatus,'INDICATIVE');
+});
