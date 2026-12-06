@@ -891,9 +891,7 @@ function quotaCoinbase(json) {
 async function caricaQuotaMercato(ticker) {
     if (cryptoSpotProducts.has(ticker)) {
         try {
-            const response = await fetch(`https://api.exchange.coinbase.com/products/${ticker}/ticker`, {
-                cache: 'no-store', signal: AbortSignal.timeout(5000)
-            });
+            const response = await fetchConFallback('coinbase-quote',{ticker},'');
             if (!response.ok) throw new Error('Coinbase HTTP ' + response.status);
             const quote = quotaCoinbase(await response.json());
             if (quote.freshness === 'fresh') return quote;
@@ -2756,8 +2754,8 @@ async function calcolaMarketRegime(quiet = false) {
         ];
         const results = await Promise.allSettled(strumenti.map(async ({ key, ticker }) => {
             const encodedTicker = encodeURIComponent(ticker);
-            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=1d&range=10d`;
-            const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '10d' }, url);
+            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=1d&range=1mo`;
+            const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '1mo' }, url);
             if (!response.ok) throw new Error(`${ticker}: HTTP ${response.status}`);
             const data = await response.json();
             const result = data?.chart?.result?.[0];
@@ -3525,8 +3523,8 @@ const briefingWatchlist = [
     ['EURUSD','EURUSD=X'], ['WTI (future proxy)','CL=F'], ['Rame (future proxy)','HG=F']
 ];
 const briefingTime = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'});
-function parseBlsCalendar(raw, now = Date.now()) {
-    if (!/^BEGIN:VCALENDAR/m.test(raw)) throw new Error('Calendario BLS non valido');
+function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
+    if (!/^BEGIN:VCALENDAR/m.test(raw)) throw new Error('Calendario '+source+' non valido');
     const events = [];
     const chunks = raw.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT').slice(1);
     if (!chunks.length) throw new Error('Calendario senza eventi leggibili');
@@ -3547,7 +3545,7 @@ function parseBlsCalendar(raw, now = Date.now()) {
                 time += target-local;
             }
         }
-        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source:'BLS'});
+        if (time>=now && time<=now+72*3600000) events.push({title:title.slice(0,200), time, source});
     }
     return events.sort((a,b)=>a.time-b.time).slice(0,15);
 }
@@ -3581,6 +3579,7 @@ async function loadMarketIntelligence(force = false) {
     intelligencePending = (async()=>{
         const feeds = [
             ['BLS','bls-calendar',parseBlsCalendar],
+            ['BEA','bea-calendar',raw=>parseBlsCalendar(raw,Date.now(),'BEA')],
             ['Federal Reserve','fed-news',raw=>parseOfficialNews(raw,'Federal Reserve')],
             ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')]
         ];
@@ -3616,13 +3615,16 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
         lines.push(asset.label+': '+asset.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' '+asset.currency+' | '+change+' | '+asset.source+' (indicativo) | '+briefingTime(asset.quotedAt)+(now-asset.quotedAt>900000?' | non recente':''));
     }
     lines.push('', 'EVENTI CRITICI — PROSSIME 72 ORE (ORA ITALIANA)');
-    const calendar = snapshot.results.find(x=>x.source==='BLS');
-    if(!calendar?.ok) lines.push('Calendario BLS non disponibile.');
-    else if(!calendar.items.length) lines.push('Nessuna pubblicazione BLS rilevata nell’intervallo.');
-    else for(const e of calendar.items) lines.push(briefingTime(e.time)+' — '+e.title+' [BLS]');
-    lines.push('Copertura calendario: solo BLS USA; riunioni Fed/BCE, BEA e dati societari non ancora coperti automaticamente.');
+    for(const source of ['BLS','BEA']){
+        const calendar=snapshot.results.find(x=>x.source===source);
+        if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.');
+        else if(!calendar.items.length)lines.push('Nessuna pubblicazione '+source+' rilevata nell’intervallo.');
+    }
+    const upcoming=snapshot.results.filter(x=>['BLS','BEA'].includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.time>=now&&x.time<=now+72*3600000).sort((a,b)=>a.time-b.time);
+    for(const e of upcoming)lines.push(briefingTime(e.time)+' — '+e.title+' ['+e.source+']');
+    lines.push('Copertura calendario: BLS e BEA USA; riunioni Fed/BCE e dati societari non ancora coperti automaticamente.');
     lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');
-    for(const feed of snapshot.results.filter(x=>x.source!=='BLS')) {
+    for(const feed of snapshot.results.filter(x=>!['BLS','BEA'].includes(x.source))) {
         if(!feed.ok) lines.push(feed.source+': fonte non disponibile.');
         else if(!feed.items.length) lines.push(feed.source+': nessun comunicato recente rilevato.');
         else for(const item of feed.items) lines.push(briefingTime(item.time)+' — '+item.title+' ['+feed.source+']');
