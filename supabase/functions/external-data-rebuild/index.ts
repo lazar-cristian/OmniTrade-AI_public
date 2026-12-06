@@ -12,6 +12,7 @@
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
 };
 
 const USER_AGENT =
@@ -30,6 +31,7 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  if (req.method !== 'GET') return rispostaErrore('Metodo non supportato', 405);
   try {
     const url = new URL(req.url);
     const tipo = url.searchParams.get("tipo");
@@ -53,9 +55,19 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (tipo === "coinbase-quote") {
+      const ticker = url.searchParams.get("ticker") || "";
+      if (!["BTC-USD","ETH-USD","XRP-USD","SOL-USD","ADA-USD","DOGE-USD","LTC-USD"].includes(ticker)) return rispostaErrore("Coppia non supportata");
+      const r = await fetch("https://api.exchange.coinbase.com/products/" + ticker + "/ticker", {signal:AbortSignal.timeout(5000),headers:{"User-Agent":"OmniTradeAI/1.0"}});
+      if (!r.ok) return rispostaErrore("Coinbase non disponibile",502);
+      const body=await r.json();
+      return new Response(JSON.stringify({price:body.price,time:body.time,bid:body.bid,ask:body.ask}), {headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+    }
+
     // Allowlist: nessun URL arbitrario dal client.
     const officialFeeds: Record<string, { url: string; contentType: string }> = {
       "bls-calendar": { url: "https://www.bls.gov/schedule/news_release/bls.ics", contentType: "text/calendar" },
+      "bea-calendar": { url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", contentType: "text/calendar" },
       "fed-news": { url: "https://www.federalreserve.gov/feeds/press_monetary.xml", contentType: "application/xml" },
       "ecb-news": { url: "https://www.ecb.europa.eu/rss/press.html", contentType: "application/xml" },
     };
