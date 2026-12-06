@@ -2027,10 +2027,11 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
                 <td>${escapeHtml(formatJournalPnl(trade.pnl))}<br>${escapeHtml(trade.result || 'open')}</td>
                 <td>${escapeHtml(trade.emotional_state || 'Non Specificato')}<br><small>${escapeHtml(trade.mistake_tag || '')}</small></td>
                 <td>${escapeHtml(trade.session_tag || '—')}</td>
-                <td>${notes}<br>${screenshot}</td>
+                <td>${notes}<br>${screenshot}${trade.result==='open'?'<br><button class="btn-sec" data-journal-close="'+escapeHtml(trade.id)+'">Chiudi trade</button>':''}</td>
             </tr>`;
         }).join('');
         wrap.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Ingresso</th><th>Asset / direzione</th><th>Strategia / TF</th><th>Entry / rischio</th><th>Uscita</th><th>R/R piano</th><th>P&amp;L / esito</th><th>Stato / pattern</th><th>Sessione</th><th>Revisione</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        wrap.querySelectorAll('[data-journal-close]').forEach(button=>button.addEventListener('click',()=>chiudiTradeJournal(button.dataset.journalClose)));
         await generaDailyDebrief({ automatic: true, trades, force: refreshDebrief });
     } catch (error) {
         window.omnitradeJournalSnapshot = null;
@@ -2041,6 +2042,27 @@ async function caricaTradeJournal({ refreshDebrief = false } = {}) {
     }
 }
 
+function journalClosingValues(exit,pnl){
+    if(!Number.isFinite(exit)||exit<=0||!Number.isFinite(pnl))throw Error('Inserisci prezzo di uscita e P&L netto validi.');
+    return {exit_price:exit,pnl,result:pnl>0?'win':pnl<0?'loss':'breakeven'};
+}
+function chiudiTradeJournal(id){
+    apriModale({titolo:'Chiudi trade nel Journal',campi:[
+        {id:'exit',label:'Prezzo di uscita',tipo:'number',valore:''},
+        {id:'pnl',label:'P&L netto USD (inserito dal broker)',tipo:'number',valore:''}
+    ],testoConferma:'Registra chiusura',onConferma:async v=>{
+        try{
+            if(String(v.exit??'').trim()===''||String(v.pnl??'').trim()==='')throw Error('Compila entrambi i campi.');
+            const values=journalClosingValues(Number(v.exit),Number(v.pnl));
+            const {data,error}=await sb.from('journals').update(values).eq('id',id).eq('result','open').select('id').maybeSingle();
+            if(error)throw error;
+            if(!data)throw Error('Trade già chiuso o non disponibile.');
+            window.omnitradeJournalSnapshot=null;
+            await caricaDiario({refreshDebrief:true});
+            toast('Chiusura registrata.','success');
+        }catch(error){toast(error.message,'error');}
+    }});
+}
 function costruisciTraderMemory(trades) {
     const closedTrades = trades.filter(trade =>
         trade.result !== 'open' && trade.pnl != null && Number.isFinite(Number(trade.pnl))
@@ -3903,7 +3925,7 @@ async function registraMovimento() {
     const tipo = document.getElementById('movTipo').value;
     const importo = parseFloat(document.getElementById('movImporto').value);
     const nota = document.getElementById('movNota').value.trim();
-    if (!importo || importo <= 0) { toast('Inserisci un importo valido.', 'error'); return; }
+    if (!['deposito','prelievo'].includes(tipo)||!Number.isFinite(importo)||importo <= 0) { toast('Inserisci un importo valido.', 'error'); return; }
     try {
         const { data: movimento, error } = await sb.from('wallet_movimenti')
             .insert({ modalita: modalitaCorrente, tipo, importo, nota: nota || null })
@@ -3947,21 +3969,23 @@ async function chiediChiusura(id, ticker) {
     try { suggerito = String(await ottieniUltimoPrezzo(ticker)); } catch (e) { /* manuale */ }
     apriModale({
         titolo: 'Chiudi posizione — ' + ticker,
-        campi: [{ id: 'prezzoUscita', label: 'Prezzo di uscita' + (suggerito ? ' (suggerito dal mercato live)' : ' (inseriscilo manualmente)'), tipo: 'number', valore: suggerito, placeholder: 'Prezzo di chiusura' }],
+        campi: [{ id: 'prezzoUscita', label: 'Prezzo di uscita' + (suggerito ? ' (quota indicativa, verifica con il broker)' : ' (inseriscilo manualmente)'), tipo: 'number', valore: suggerito, placeholder: 'Prezzo di chiusura' }],
         testoConferma: 'Chiudi posizione',
         onConferma: (v) => eseguiChiusura(id, parseFloat(v.prezzoUscita))
     });
 }
 
 async function eseguiChiusura(id, prezzoUscita) {
-    if (!prezzoUscita || isNaN(prezzoUscita) || prezzoUscita <= 0) { toast('Prezzo di uscita non valido.', 'error'); return; }
+    if (!Number.isFinite(prezzoUscita)||prezzoUscita<=0) { toast('Prezzo di uscita non valido.', 'error'); return; }
     try {
         const { data, error } = await sb.from('wallet_posizioni').select('*').eq('id', id).single();
         if (error) throw error;
         const pnl = (data.direzione === 'long' ? (prezzoUscita - data.prezzo_ingresso) : (data.prezzo_ingresso - prezzoUscita)) * data.quantita;
         const esito = pnl > 0 ? 'vincita' : (pnl < 0 ? 'perdita' : null);
-        const { error: err2 } = await sb.from('wallet_posizioni').update({ prezzo_uscita: prezzoUscita, stato: 'chiusa', chiusa_il: new Date().toISOString(), pnl, esito }).eq('id', id);
-        if (err2) throw err2;
+        if(data.stato!=='aperta'||!Number.isFinite(pnl))throw Error('Posizione non aperta o P&L non valido');
+        const { data:closed,error:err2 }=await sb.from('wallet_posizioni').update({prezzo_uscita:prezzoUscita,stato:'chiusa',chiusa_il:new Date().toISOString(),pnl,esito}).eq('id',id).eq('stato','aperta').select('id').maybeSingle();
+        if(err2)throw err2;
+        if(!closed)throw Error('Posizione già chiusa o non disponibile');
         toast('Posizione chiusa — PnL: ' + (pnl >= 0 ? '+' : '') + pnl.toFixed(2), pnl >= 0 ? 'success' : 'error');
         ricalcolaPortafoglio();
         await notificaPersonale('portfolio', 'Posizione chiusa', `La posizione ${data.ticker} è stata chiusa.`, 'portfolio', id);
@@ -4000,7 +4024,20 @@ function disegnaEquity(labels, valori) {
     });
 }
 
+async function loadPortfolioRows(table,order,mode){
+    const rows=[];
+    for(let offset=0;offset<20000;offset+=500){
+        const {data,error}=await sb.from(table).select('*').eq('modalita',mode).order(order).order('id').range(offset,offset+499);
+        if(error)throw error;
+        rows.push(...(data||[]));
+        if(!data||data.length<500)return rows;
+    }
+    throw Error('Archivio oltre 20.000 righe: impossibile calcolare metriche complete.');
+}
+let portfolioRequestId=0;
 async function ricalcolaPortafoglio({ quiet = false } = {}) {
+    const requestId=++portfolioRequestId, mode=modalitaCorrente;
+    const current=()=>requestId===portfolioRequestId&&mode===modalitaCorrente;
     const wrapAperte = document.getElementById('posizioniAperteWrap');
     const wrapAperteHome = document.getElementById('homeOpenPositionsWrap');
     const wrapStorico = document.getElementById('storicoWrap');
@@ -4011,16 +4048,9 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
     aggiornaMarkupPosizioni('<div class="skeleton" style="height:100px;"></div>');
     wrapStorico.innerHTML = '<div class="skeleton" style="height:140px;"></div>';
     try {
-        const [rMov, rPos] = await Promise.all([
-            sb.from('wallet_movimenti').select('*').eq('modalita', modalitaCorrente).order('creato_il'),
-            sb.from('wallet_posizioni').select('*').eq('modalita', modalitaCorrente).order('aperta_il')
-        ]);
-        if (rMov.error) throw rMov.error;
-        if (rPos.error) throw rPos.error;
-        const movimenti = rMov.data || [];
-        const posizioni = rPos.data || [];
-
-        const chiuse = posizioni.filter(p => p.stato === 'chiusa');
+        const [movimenti,posizioni]=await Promise.all([loadPortfolioRows('wallet_movimenti','creato_il',mode),loadPortfolioRows('wallet_posizioni','aperta_il',mode)]);
+        if(!current())return;
+        const chiuse = posizioni.filter(p => p.stato === 'chiusa' && p.pnl!=null && Number.isFinite(Number(p.pnl)));
         const aperte = posizioni.filter(p => p.stato === 'aperta');
 
         const depTot = movimenti.filter(m => m.tipo === 'deposito').reduce((s, m) => s + Number(m.importo), 0);
@@ -4082,29 +4112,18 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         } else {
             // FIX 6: Fetch prezzi live da Binance per crypto, Yahoo Finance per altri — calcola P&L latente
             aggiornaMarkupPosizioni('<div class="skeleton" style="height:80px;"></div>');
-            const prezziLive = {};
-            await Promise.allSettled(aperte.map(async p => {
-                try {
-                    const sim = tickerVersoSimboloBinance(p.ticker);
-                    if (sim) {
-                        const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${sim}`);
-                        if (r.ok) { const d = await r.json(); prezziLive[p.ticker] = parseFloat(d.price); }
-                    } else {
-                        const r = await fetchConFallback('yahoo', { ticker: p.ticker, interval: '1d', range: '1d' },
-                            `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(p.ticker)}?interval=1d&range=1d`);
-                        if (r.ok) {
-                            const j = await r.json();
-                            const cls = j?.chart?.result?.[0]?.indicators?.quote?.[0]?.close?.filter(v => v != null);
-                            if (cls && cls.length) prezziLive[p.ticker] = cls[cls.length - 1];
-                        }
-                    }
-                } catch (_) {}
+            const quotes=new Map();
+            const symbols=[...new Set(aperte.map(p=>p.ticker))];
+            for(let i=0;i<symbols.length;i+=5) await Promise.allSettled(symbols.slice(i,i+5).map(async ticker=>{
+                const quote=await ottieniQuotaMercato(ticker);
+                if(quote.freshness!=='stale'&&quote.currency==='USD')quotes.set(ticker,quote);
             }));
-
+            if(!current())return;
             const righe = aperte.map(p => {
-                const prezzoLive = prezziLive[p.ticker];
+                const quote=quotes.get(p.ticker);
+                const prezzoLive=quote?.price;
                 let pnlLatente = '-', pnlClass = '', pnlStr = '-';
-                if (prezzoLive != null && p.prezzo_ingresso) {
+                if (prezzoLive != null && Number(p.prezzo_ingresso)>0 && Number(p.quantita)>0 && ['long','short'].includes(p.direzione)) {
                     pnlLatente = (p.direzione === 'long'
                         ? (prezzoLive - Number(p.prezzo_ingresso))
                         : (Number(p.prezzo_ingresso) - prezzoLive)) * Number(p.quantita);
@@ -4117,13 +4136,13 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
                 <td><span class="badge-emotion ${p.direzione === 'long' ? 'badge-long' : 'badge-short'}">${p.direzione.toUpperCase()}</span></td>
                 <td>${Number(p.quantita)}</td>
                 <td>$${Number(p.prezzo_ingresso).toLocaleString('en-US')}</td>
-                <td>${prezzoLive != null ? '$' + prezzoLive.toLocaleString('en-US', {maximumFractionDigits: 4}) : '—'}</td>
+                <td>${prezzoLive != null ? '$' + prezzoLive.toLocaleString('en-US', {maximumFractionDigits: 4}) : 'N/D'}${quote ? '<br><small>'+escapeHtml(quote.source)+' · '+escapeHtml(briefingTime(quote.quotedAt))+'</small>' : ''}</td>
                 <td class="${pnlClass}">${pnlStr}</td>
                 <td>${p.rr_pianificato != null ? '1:' + p.rr_pianificato : '-'}</td>
                 <td><button class="btn-sec" style="width:auto;padding:8px 14px;" onclick="chiediChiusura('${p.id}','${escapeHtml(p.ticker)}')">Chiudi</button></td>
             </tr>`;
             }).join('');
-            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Prezzo Live</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
+            aggiornaMarkupPosizioni(`<div class="table-scroll"><table><thead><tr><th>Apertura</th><th>Ticker</th><th>Direzione</th><th>Qtà</th><th>Ingresso</th><th>Ultima quota USD</th><th>P&amp;L Latente</th><th>RR Piano</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>`);
         }
 
         const eventiStorico = movimenti.map(m => ({ data: m.creato_il, tipo: m.tipo === 'deposito' ? 'Deposito' : 'Prelievo', dettaglio: m.nota || '-', valore: (m.tipo === 'deposito' ? 1 : -1) * Number(m.importo) }))
@@ -4153,6 +4172,7 @@ async function ricalcolaPortafoglio({ quiet = false } = {}) {
         disegnaEquity(labels, valori);
 
     } catch (e) {
+        if(!current())return;
         window.omnitradePortfolioContextError = e.message;
         aggiornaDashboardPortfolio({
             mode: modalitaCorrente, balance: '—', pnl: '—', winRate: '—', profitFactor: '—', drawdown: '—'
