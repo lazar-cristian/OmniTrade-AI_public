@@ -5,7 +5,7 @@ const path=require('node:path');
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const quote=app.slice(app.indexOf('const marketQuoteCache'),app.indexOf('let vwapRealtimeInterval'));
 const intelligence=app.slice(app.indexOf('const briefingWatchlist'),app.indexOf('async function generaBriefingGiornaliero'));
-const {parseBlsCalendar, briefingMarketObservation, buildMarketBriefing, briefingDailyMetrics, briefingCorrelation, parseNvidiaFilings}=new Function(quote+intelligence+';return {parseBlsCalendar,briefingMarketObservation,buildMarketBriefing,briefingDailyMetrics,briefingCorrelation,parseNvidiaFilings};')();
+const {parseBlsCalendar, briefingMarketObservation, buildMarketBriefing, briefingDailyMetrics, briefingCorrelation, parseNvidiaFilings, previousCalendarSnapshot}=new Function(quote+intelligence+';return {parseBlsCalendar,briefingMarketObservation,buildMarketBriefing,briefingDailyMetrics,briefingCorrelation,parseNvidiaFilings,previousCalendarSnapshot};')();
 const ics=(date, title='Consumer Price Index')=>'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:'+title+'\r\nDTSTART;TZID=America/New_York:'+date+'\r\nEND:VEVENT\r\nEND:VCALENDAR';
 test('BLS UTC conversion in winter and summer',()=>{
   for(const [date,expected] of [['20261210T083000','2026-12-10T13:30:00.000Z'],['20260710T083000','2026-07-10T12:30:00.000Z']]){
@@ -86,4 +86,21 @@ test('SEC filings link to the original and exclude future or irrelevant records'
   assert.equal(filings.length, 1);
   assert.equal(filings[0].url, 'https://www.sec.gov/Archives/edgar/data/1045810/000104581026000001/0001045810-26-000001-index.htm');
   assert.throws(() => parseNvidiaFilings('{}', now));
+});
+test('calendar outage retains only previously verified upcoming events', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const hour = 3600000;
+  const items = [
+    {source:'BLS', title:'Expired', time:now-hour},
+    {source:'BLS', title:'CPI', time:now+hour},
+    {source:'BLS', title:'Outside window', time:now+73*hour}
+  ];
+  const storage = verifiedAt => ({getItem: () => JSON.stringify({verifiedAt, items})});
+  const saved = previousCalendarSnapshot(storage(now-hour), 'bls', now);
+  assert.deepEqual(saved.items, [items[1]]);
+  assert.equal(previousCalendarSnapshot(storage(now-25*hour), 'bls', now), null);
+  const briefing = buildMarketBriefing({assets:[],results:[{source:'BLS',ok:true,cached:true,...saved}]},null,now);
+  assert.match(briefing, /Eventi conservati dalla verifica/);
+  assert.match(briefing, /CPI/);
+  assert.doesNotMatch(briefing, /Outside window|Expired/);
 });

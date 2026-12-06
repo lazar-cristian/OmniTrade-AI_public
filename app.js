@@ -3595,6 +3595,31 @@ function parseBlsCalendar(raw, now = Date.now(), source = 'BLS') {
 }
 // Calendari ufficiali: date senza orario quando la fonte non lo pubblica.
 const calendarSources = ['BLS','BEA','FOMC','BCE riunioni'];
+function filterUpcomingCalendar(items, now) {
+    const end = now + 72 * 3600000;
+    const day = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit'
+    });
+    const first = day.format(now);
+    const last = day.format(end);
+    return items.filter(item => item.dateOnly
+        ? item.dateOnly >= first && item.dateOnly <= last
+        : item.time >= now && item.time <= end);
+}
+
+function previousCalendarSnapshot(storage, key, now = Date.now()) {
+    try {
+        const saved = JSON.parse(storage.getItem(key));
+        if (!saved || !Number.isFinite(saved.verifiedAt) || saved.verifiedAt > now ||
+            now - saved.verifiedAt > 24 * 3600000 || !Array.isArray(saved.items)) return null;
+        const items = filterUpcomingCalendar(saved.items.filter(item => item &&
+            typeof item.title === 'string' && typeof item.source === 'string' && Number.isFinite(item.time)), now);
+        return items.length ? { verifiedAt: saved.verifiedAt, items } : null;
+    } catch (_) {
+        return null;
+    }
+}
+
 function parseCentralBankCalendar(raw, source, now = Date.now()) {
     const rows = [];
     const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -3736,11 +3761,27 @@ async function loadMarketIntelligence(force = false) {
             ['BCE','ecb-news',raw=>parseOfficialNews(raw,'BCE')],
             ['SEC / Nvidia','nvidia-filings',parseNvidiaFilings]
         ];
-        const official = Promise.all(feeds.map(async ([source,type,parse])=>{
+        const official = Promise.all(feeds.map(async ([source, type, parse]) => {
+            const isCalendar = calendarSources.includes(source);
+            const key = 'omnitrade_calendar_v1_' + type;
             try {
-                const resp = await fetchConFallback(type,{},'');
-                return {source, ok:true, items:parse(await resp.text())};
-            } catch (error) { return {source,ok:false,items:[],error:error.message}; }
+                const response = await fetchConFallback(type, {}, '');
+                const items = parse(await response.text());
+                const verifiedAt = Date.now();
+                if (isCalendar) {
+                    try { localStorage.setItem(key, JSON.stringify({ verifiedAt, items })); }
+                    catch (_) { /* A fresh response remains valid when storage is disabled. */ }
+                }
+                return { source, ok: true, items, verifiedAt };
+            } catch (error) {
+                if (isCalendar) {
+                    try {
+                        const saved = previousCalendarSnapshot(localStorage, key);
+                        if (saved) return { source, ok: true, cached: true, error: error.message, ...saved };
+                    } catch (_) { /* Storage may be unavailable in the browser. */ }
+                }
+                return { source, ok: false, items: [], error: error.message };
+            }
         }));
         const assets = [];
         for(let i=0;i<briefingWatchlist.length;i+=5) {
@@ -3771,9 +3812,10 @@ function buildMarketBriefing(snapshot, regime, now = Date.now()) {
     for(const source of calendarSources){
         const calendar=snapshot.results.find(x=>x.source===source);
         if(!calendar?.ok)lines.push('Calendario '+source+' non disponibile.'+(calendar?.error ? ' '+calendar.error : ''));
-        else if(!calendar.items.length)lines.push('Nessuna pubblicazione '+source+' rilevata nell’intervallo.');
+        else if (calendar.cached) lines.push('Calendario ' + source + ': fonte al momento non raggiungibile. Eventi conservati dalla verifica del ' + briefingTime(calendar.verifiedAt) + '.');
+        else if (!filterUpcomingCalendar(calendar.items, now).length) lines.push('Nessuna pubblicazione ' + source + ' rilevata nell’intervallo.');
     }
-    const upcoming=snapshot.results.filter(x=>calendarSources.includes(x.source)&&x.ok).flatMap(x=>x.items).filter(x=>x.dateOnly || (x.time>=now&&x.time<=now+72*3600000)).sort((a,b)=>a.time-b.time);
+    const upcoming = filterUpcomingCalendar(snapshot.results.filter(feed => calendarSources.includes(feed.source) && feed.ok).flatMap(feed => feed.items), now).sort((a, b) => a.time - b.time);
     for(const e of upcoming)lines.push((e.dateOnly ? e.dateOnly.split('-').reverse().join('/')+' (orario non pubblicato)' : briefingTime(e.time))+' — '+e.title+' ['+e.source+']');
     lines.push('Copertura calendario: BLS, BEA, FOMC e BCE. Le date dei prossimi risultati societari non sono coperte.');
     lines.push('', 'COMUNICATI UFFICIALI — ULTIME 72 ORE');

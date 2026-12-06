@@ -2,6 +2,7 @@
 // Distribuire external-data-rebuild soltanto su un progetto Supabase di sviluppo.
 
 import { fetchBlsCalendar } from "./bls-calendar.ts";
+import { readProvider } from "./provider-cache.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,9 +53,10 @@ Deno.serve(async (req: Request) => {
     if (tipo === "coinbase-quote") {
       const ticker = url.searchParams.get("ticker") || "";
       if (!["BTC-USD","ETH-USD","XRP-USD","SOL-USD","ADA-USD","DOGE-USD","LTC-USD"].includes(ticker)) return rispostaErrore("Coppia non supportata");
-      const r = await fetch("https://api.exchange.coinbase.com/products/" + ticker + "/ticker", {signal:AbortSignal.timeout(5000),headers:{"User-Agent":"OmniTradeAI/1.0"}});
-      if (!r.ok) return rispostaErrore("Coinbase non disponibile",502);
-      const body=await r.json();
+      const result = await readProvider("Coinbase", "https://api.exchange.coinbase.com/products/" + ticker + "/ticker",
+        "OmniTradeAI/1.0", { timeoutMs: 2000, ttlMs: 1500 });
+      if (result.status !== 200) return rispostaErrore("Coinbase non disponibile", 502);
+      const body = JSON.parse(result.body);
       return new Response(JSON.stringify({price:body.price,time:body.time,bid:body.bid,ask:body.ask}), {headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
     }
 
@@ -84,12 +86,15 @@ Deno.serve(async (req: Request) => {
     };
     if (tipo && Object.hasOwn(officialFeeds, tipo)) {
       const feed = officialFeeds[tipo];
-      const response = await fetch(feed.url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": feed.userAgent || USER_AGENT } });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return rispostaErrore(`Fonte ufficiale non disponibile (HTTP ${response.status})`, 502);
+      const isEcb = tipo.startsWith("ecb-");
+      const result = await readProvider(tipo, feed.url, feed.userAgent || USER_AGENT, {
+        timeoutMs: isEcb ? 2600 : 2400,
+        ttlMs: 300_000,
+      });
+      if (result.status !== 200) {
+        return rispostaErrore(`Fonte ufficiale non disponibile (HTTP ${result.status})`, 502);
       }
-      const body = await response.text();
+      const body = result.body;
       if (body.length > 2000000) return rispostaErrore("Feed troppo grande", 502);
       return new Response(body, { headers: { ...corsHeaders, "Content-Type": feed.contentType, "Cache-Control": "public, max-age=300" } });
     }
