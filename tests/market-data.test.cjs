@@ -43,3 +43,18 @@ test('paper requires valid bid and ask, including after quote cache normalizatio
   assert.equal(cached.ask,101);
   assert.equal(quotaUtilizzabilePaper(cached,now),true);
 });
+test('historical data shares an in-flight request and preserves force refresh', async () => {
+  const historical = source.slice(source.indexOf('const historicalChartCache'), source.indexOf('async function requestYahooChart'));
+  let count = 0;
+  const load = new Function('requestYahooChart', historical + '; return fetchYahooChart;')(async () => {
+    count++;
+    return {chart:{result:[{timestamp:[123]}]}};
+  });
+  const a = load('SPX', '1d', '3mo');
+  const b = load('SPX', '1d', '3mo');
+  assert.deepEqual(await a, await b);
+  await load('SPX', '1d', '3mo');
+  assert.equal(count, 1);
+  await load('SPX', '1d', '3mo', {force:true});
+  assert.equal(count, 2);
+});

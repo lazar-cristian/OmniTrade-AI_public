@@ -908,9 +908,7 @@ async function caricaQuotaMercato(ticker) {
             if (quote.freshness === 'fresh') return quote;
         } catch (error) { console.warn('[Coinbase]', error.message); }
     }
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d`;
-    const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '5d' }, url);
-    return quotaYahoo(await response.json());
+    return quotaYahoo(await fetchYahooChart(ticker, '1d', '5d'));
 }
 
 async function ottieniQuotaMercato(ticker) {
@@ -991,7 +989,28 @@ function aggiungiVWAPDiSessione(candles, timezone, timeframe) {
     });
 }
 
-async function fetchYahooChart(ticker, interval, range) {
+const historicalChartCache = new Map();
+const historicalChartPending = new Map();
+
+async function fetchYahooChart(ticker, interval, range, { force = false } = {}) {
+    const key = JSON.stringify([ticker, interval, range]);
+    const old = historicalChartCache.get(key);
+    if (!force && old && Date.now() - old.receivedAt < 10000) return old.data;
+    const underway = historicalChartPending.get(key);
+    if (underway) return underway;
+
+    const pending = requestYahooChart(ticker, interval, range).then(data => {
+        if (data?.chart?.result?.length) {
+            if (historicalChartCache.size >= 48) historicalChartCache.delete(historicalChartCache.keys().next().value);
+            historicalChartCache.set(key, { receivedAt: Date.now(), data });
+        }
+        return data;
+    }).finally(() => historicalChartPending.delete(key));
+    historicalChartPending.set(key, pending);
+    return pending;
+}
+
+async function requestYahooChart(ticker, interval, range) {
     const params = new URLSearchParams({ tipo: 'yahoo', ticker, interval, range });
     const edgeUrl = `${SUPABASE_URL}/functions/v1/external-data-rebuild?${params}`;
     let erroreEdge;
@@ -1042,7 +1061,7 @@ async function ottieniSerieMercato(ticker, tf, { force = false } = {}) {
         return vwapSeriesCache.data;
     }
 
-    const json = await fetchYahooChart(ticker, tf, range);
+    const json = await fetchYahooChart(ticker, tf, range, { force });
     const result = json?.chart?.result?.[0];
     if (!result) throw new Error(json?.chart?.error?.description || 'Ticker o timeframe non disponibile su Yahoo Finance.');
 
@@ -2818,11 +2837,7 @@ async function calcolaMarketRegime(quiet = false) {
             { key: 'btc', ticker: 'BTC-USD' }
         ];
         const results = await Promise.allSettled(strumenti.map(async ({ key, ticker }) => {
-            const encodedTicker = encodeURIComponent(ticker);
-            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=1d&range=1mo`;
-            const response = await fetchConFallback('yahoo', { ticker, interval: '1d', range: '1mo' }, url);
-            if (!response.ok) throw new Error(`${ticker}: HTTP ${response.status}`);
-            const data = await response.json();
+            const data = await fetchYahooChart(ticker, '1d', '3mo');
             const result = data?.chart?.result?.[0];
             const quote = quotaYahoo(data);
             const observations = (result.timestamp || []).map((time, index) => ({
