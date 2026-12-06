@@ -1,0 +1,6 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('fs');const app=fs.readFileSync(require('path').join(__dirname,'../app.js'),'utf8');
+const code=app.slice(app.indexOf('function journalClosingValues'),app.indexOf('function chiudiTradeJournal'));
+const close=new Function(code+';return journalClosingValues')();
+test('journal close derives outcome from actual net pnl',()=>{assert.deepEqual(close(100,-8),{exit_price:100,pnl:-8,result:'loss'});assert.equal(close(100,0).result,'breakeven');assert.equal(close(100,1).result,'win');});
+test('journal close rejects invalid prices and pnl',()=>{assert.throws(()=>close(0,1));assert.throws(()=>close(1,Infinity));assert.throws(()=>close(NaN,1));});
+test('portfolio pagination reads full archive',async()=>{const rows=Array.from({length:1001},(_,id)=>({id}));const sb={from:()=>({select:()=>({eq:()=>({order:()=>({order:()=>({range:async(a,b)=>({data:rows.slice(a,b+1)})})})})})})};const code=app.slice(app.indexOf('async function loadPortfolioRows'),app.indexOf('let portfolioRequestId'));const load=new Function('sb',code+';return loadPortfolioRows')(sb);assert.equal((await load('wallet','date','demo')).length,1001);});
